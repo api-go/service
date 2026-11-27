@@ -1,3 +1,7 @@
+## [v1.5.57] - 2026-11-27
+
+- 新增实例级 `WebServer.SetDiscoverHealthEnabled`，嵌入方可关闭自动挂载的 Discover 健康接口。
+- Redis 依赖对齐正式版本 v1.5.26。
 
 ## v1.5.56（2026-11-14）
 

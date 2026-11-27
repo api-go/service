@@ -37,7 +37,7 @@ func (rh *RouteHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid external address", http.StatusBadRequest)
 		return
 	}
-	if r.URL != nil && r.URL.Path == discover.HealthPath {
+	if r.URL != nil && r.URL.Path == discover.HealthPath && !ws.discoverHealthDisabled.Load() {
 		discover.PrepareRequest(r)
 		discover.HealthHandler().ServeHTTP(w, r)
 		return

@@ -1,5 +1,11 @@
 # Service Module Test Report
 
+## v1.5.57 健康接口验证（2026-11-27）
+
+- `TestDiscoverHealthCanBeDisabledPerServer` 覆盖默认启用、关闭后进入常规路由、另一实例独立应答以及重新启用。
+- `GOWORK=off go test -v ./...` 与 `GOWORK=off go test -bench=. ./...` 通过，使用正式依赖和已有 Redis。Apple M3 Max 上 Routing 为 158.9 ns/op，IngressDirectGate 为 3414 ns/op。
+- `ai/tools/getExports` 不可用，以 `GOWORK=off go doc WebServer.SetDiscoverHealthEnabled` 和源码核对导出 API。
+
 ## v1.5.47：JavaScript 与嵌入式 HTML 验证
 
 - TestJavaScriptMinificationPreservesNestedEmptyBranches 通过真实 StaticFS HTTP 响应，分别执行源代码及压缩代码，验证禁止属性、空值允许属性、可信 URI 和自定义元素分支。

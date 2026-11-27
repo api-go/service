@@ -109,6 +109,12 @@ func (ws *WebServer) resolveClientIP(request *Request, hadRequestID bool) {
 // Handler exposes this server's HTTP pipeline without opening a listener.
 func (ws *WebServer) Handler() http.Handler { return &RouteHandler{ws: ws} }
 
+// SetDiscoverHealthEnabled controls automatic handling of the Discover health
+// path. By default the path is handled by Discover.
+func (ws *WebServer) SetDiscoverHealthEnabled(enabled bool) {
+	ws.discoverHealthDisabled.Store(!enabled)
+}
+
 // RequestGate runs before HTTPS redirection, rewriting, proxies and static responses.
 // Returning true means the gate has completed the response. The body is not read.
 type RequestGate func(*Request, *Response) bool
