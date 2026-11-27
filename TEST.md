@@ -1,5 +1,11 @@
 # Service Module Test Report
 
+## v1.5.58 健康路由验证（2026-11-27）
+
+- `TestDiscoverHealthPathIsNotMounted` 确认旧路径默认返回 404。`TestServiceDiscoveryDoesNotBlockStartup` 验证 Redis 不可用时 HTTP 仍能启动，随后完成注册恢复，并在停机时清理注册。
+- `GOWORK=off` 下独立构建、全量测试和基准测试通过，使用正式 Discover v1.5.25。Apple M3 Max 上 Routing 为 161.1 ns/op，IngressDirectGate 为 3371 ns/op。
+- `ai/tools/getExports` 不可用，以 `GOWORK=off go doc -all WebServer` 和源码核对实例开关已移除。
+
 ## v1.5.57 健康接口验证（2026-11-27）
 
 - `TestDiscoverHealthCanBeDisabledPerServer` 覆盖默认启用、关闭后进入常规路由、另一实例独立应答以及重新启用。

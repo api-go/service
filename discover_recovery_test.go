@@ -1,14 +1,13 @@
 package service_test
 
 import (
+	"context"
+	"fmt"
 	"github.com/api-go/discover"
 	"github.com/api-go/redis"
 	"github.com/api-go/service"
-	"context"
-	"fmt"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os/exec"
 	"testing"
 	"time"
@@ -42,22 +41,14 @@ func TestServiceDiscoveryDoesNotBlockStartup(t *testing.T) {
 	if time.Since(before) > time.Second {
 		t.Fatal("Service startup waited for Redis")
 	}
-	checkHealth := func() int {
-		response := httptest.NewRecorder()
-		ws.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, discover.HealthPath, nil))
-		return response.Code
-	}
 	client := &http.Client{Timeout: time.Second}
-	response, err := client.Get("http://" + ws.Addr + discover.HealthPath)
+	response, err := client.Get("http://" + ws.Addr + "/_discover/health")
 	if err != nil {
 		t.Fatal("HTTP listener was not available during Redis outage", err)
 	}
 	response.Body.Close()
-	if response.StatusCode != 503 {
-		t.Fatal("network health did not report unready", response.StatusCode)
-	}
-	if checkHealth() != 503 {
-		t.Fatal("unregistered service is ready")
+	if response.StatusCode != http.StatusNotFound || discover.IsRegistered() {
+		t.Fatalf("during outage status=%d registered=%t", response.StatusCode, discover.IsRegistered())
 	}
 	process := exec.Command(binary, "--bind", "127.0.0.1", "--port", fmt.Sprint(port), "--save", "", "--appendonly", "no")
 	if err := process.Start(); err != nil {
@@ -74,9 +65,6 @@ func TestServiceDiscoveryDoesNotBlockStartup(t *testing.T) {
 			t.Fatal("Service registration did not recover")
 		case <-tick.C:
 		}
-	}
-	if checkHealth() != 200 {
-		t.Fatal("recovered service is not ready")
 	}
 	// First-start registration failed, but Service still owns and stops the workers.
 	if err := ws.Stop(context.Background()); err != nil {

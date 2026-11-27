@@ -38,8 +38,6 @@ type assetPatternState struct {
 }
 
 type WebServer struct {
-	discoverHealthDisabled atomic.Bool
-
 	externalAddressPolicy atomic.Pointer[gohttp.ExternalAddressResolver]
 	clientIPPolicy        atomic.Pointer[compiledClientIPPolicy]
 	requestGate           atomic.Pointer[requestGateEntry]

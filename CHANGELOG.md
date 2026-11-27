@@ -1,3 +1,8 @@
+## [v1.5.58] - 2026-11-27
+
+- 移除 `/_discover/health` 的框架自动挂载及原实例开关。应用可通过常规路由注册自己的探针。
+- Discover 依赖更新至正式版本 v1.5.25。
+
 ## [v1.5.57] - 2026-11-27
 
 - 新增实例级 `WebServer.SetDiscoverHealthEnabled`，嵌入方可关闭自动挂载的 Discover 健康接口。

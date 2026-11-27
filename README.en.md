@@ -105,9 +105,9 @@ Released dependencies select crypto v1.5.9. Shared Symmetric.Decrypt/DecryptByte
 
 ## Discover asynchronous recovery (unreleased)
 
-Embedding applications can call `WebServer.SetDiscoverHealthEnabled(false)` to send `/_discover/health` through that server's normal request handling. Automatic Discover health handling is enabled by default.
+Applications register their own health routes and can use `discover.IsRegistered()` to report registration readiness.
 
-Register enables background Discover recovery without waiting for Redis before HTTP startup. `discover recovery started` means worker ownership, not successful registration. Default discovery health reports 503 until registration recovers, then 200; custom handlers override it. Service Stop joins its recovery workers. Use a separate liveness probe to keep the process running during registry outages.
+Register enables background Discover recovery without waiting for Redis before HTTP startup. `discover recovery started` means worker ownership, not successful registration. Service Stop joins its recovery workers. Use a separate liveness probe to keep the process running during registry outages.
 
 Development validation uses GOWORK=off and explicit ../discover and ../redis replacements. No release or deployment.
 

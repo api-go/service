@@ -1,26 +1,17 @@
 package service_test
 
 import (
-	"github.com/api-go/discover"
 	"github.com/api-go/service"
-	"net/http"
 	"net/http/httptest"
 	"testing"
 )
 
-func TestDiscoverHealthMountedAutomatically(t *testing.T) {
+func TestDiscoverHealthPathIsNotMounted(t *testing.T) {
 	ws := service.NewWebServer()
-	defer discover.SetHealthHandler(nil)
 	response := httptest.NewRecorder()
-	ws.Handler().ServeHTTP(response, httptest.NewRequest("GET", discover.HealthPath, nil))
-	if response.Code != 200 || response.Body.String() != "OK" {
-		t.Fatal(response.Code, response.Body.String())
-	}
-	discover.SetHealthHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503); w.Write([]byte("draining")) }))
-	response = httptest.NewRecorder()
-	ws.Handler().ServeHTTP(response, httptest.NewRequest("GET", discover.HealthPath, nil))
-	if response.Code != 503 || response.Body.String() != "draining" {
-		t.Fatal(response.Code, response.Body.String())
+	ws.Handler().ServeHTTP(response, httptest.NewRequest("GET", "/_discover/health", nil))
+	if response.Code != 404 {
+		t.Fatalf("retired health path returned %d", response.Code)
 	}
 }
 
