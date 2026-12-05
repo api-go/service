@@ -51,6 +51,12 @@ func decodeConfigSecret(value []byte) []byte {
 	return append([]byte(nil), value...)
 }
 
+func decodeConfigToken(value string) string {
+	decoded := decodeConfigSecret([]byte(value))
+	defer safe.ZeroMemory(decoded)
+	return string(decoded)
+}
+
 func encodeConfigSecret(value []byte) []byte {
 	serviceAESMu.RLock()
 	aes := serviceConfigAES

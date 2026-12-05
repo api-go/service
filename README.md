@@ -146,8 +146,12 @@ service:
     order-service:            # 目标应用名
       Timeout: 5000           # 调用超时时间 (ms)
       Http2: true             # 强制启用 H2C
-      Token: "secure-token"   # 访问凭证
+      Token: "secure-token"   # 访问凭证，支持明文或 URL Base64 密文
 ```
+
+Token 可填写明文，或填写由配置 AES 加密后做 URL Base64 编码的密文。启动时尝试解密，失败则沿用原值。请在启动前注入与加密端一致的密钥和 IV，并与配置文件分开保存。修改下游 Token 后需重启服务。
+
+`service.AccessTokens` 的键也支持同样的明文或密文格式。启动和热加载时解密键，并保留对应的鉴权级别。多个键解密为同一个 Token 时，配置加载会报错。
 
 ### 3. 声明式路由与代理 (Nginx 模式)
 除了代码注册，也支持在配置文件中直接声明：

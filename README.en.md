@@ -153,3 +153,13 @@ Human-readable output is always colored; -json emits ANSI-free JSONL for collect
 v1.5.56: dependency alignment with safe v1.5.6 / crypto v1.5.11. Development uses explicit local replacements; remove before release. Public API unchanged.
 
 Release v1.5.56: verified with published dependencies and GOWORK=off; all temporary replacements have been removed. Earlier development-validation notes describe historical local checks.
+
+Downstream credentials in `service.Calls.<app>.Token` accept plaintext or
+URL-base64 ciphertext encrypted with the default configuration AES. Startup
+uses the original value if decryption fails. Install the matching key and IV
+before startup and store them separately from the configuration file. Restart
+the service to apply downstream credential changes.
+
+Keys in `service.AccessTokens` support the same format. Startup and reload
+decode the keys and preserve their authorization levels. Duplicate tokens after
+decoding cause configuration loading to fail.

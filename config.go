@@ -1,6 +1,10 @@
 package service
 
-import gohttp "github.com/api-go/http"
+import (
+	"errors"
+
+	gohttp "github.com/api-go/http"
+)
 
 // CertSet SSL 证书配置
 type CertSet struct {
@@ -16,6 +20,22 @@ type CallConfig struct {
 	Token   string // 访问凭证
 	Http2   bool   // 是否强制使用 HTTP/2 (H2C)
 	SSL     bool   // 是否使用 HTTPS/WSS
+}
+
+func decodeAccessTokens(config *ServiceConfig) error {
+	if len(config.AccessTokens) == 0 {
+		return nil
+	}
+	decoded := make(map[string]*int, len(config.AccessTokens))
+	for token, level := range config.AccessTokens {
+		token = decodeConfigToken(token)
+		if _, exists := decoded[token]; exists {
+			return errors.New("duplicate service access token after decoding")
+		}
+		decoded[token] = level
+	}
+	config.AccessTokens = decoded
+	return nil
 }
 
 // WebSocketProxyConfig controls upgraded proxy connections independently of

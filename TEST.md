@@ -1,5 +1,11 @@
 # Service Module Test Report
 
+## v1.5.59 配置 Token 加密验证（2026-12-05）
+
+- 覆盖 Calls 下游 Token 与 AccessTokens 配置键的 confAES 解密及明文回退。
+- GOWORK=off go test -v ./... 与 GOWORK=off go test -bench=. ./... 通过。
+
+
 ## v1.5.58 健康路由验证（2026-11-27）
 
 - `TestDiscoverHealthPathIsNotMounted` 确认旧路径默认返回 404。`TestServiceDiscoveryDoesNotBlockStartup` 验证 Redis 不可用时 HTTP 仍能启动，随后完成注册恢复，并在停机时清理注册。

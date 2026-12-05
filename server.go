@@ -1,6 +1,10 @@
 package service
 
 import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
 	"github.com/api-go/config"
 	"github.com/api-go/discover"
 	gohttp "github.com/api-go/http"
@@ -8,10 +12,6 @@ import (
 	"github.com/api-go/redis"
 	"github.com/api-go/starter"
 	"github.com/api-go/watch"
-	"context"
-	"crypto/tls"
-	"errors"
-	"fmt"
 	"github.com/gorilla/websocket"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
@@ -401,6 +401,14 @@ func (ws *WebServer) Start(ctx context.Context, logger *log.Logger) error {
 	if err := config.Load(&ws.Config, "service"); err != nil {
 		logger.Error("failed to load config during start", "error", err.Error())
 	}
+	if err := decodeAccessTokens(&ws.Config); err != nil {
+		return err
+	}
+	calls := make(map[string]string, len(ws.Config.Calls))
+	for name, call := range ws.Config.Calls {
+		call.Token = decodeConfigToken(call.Token)
+		calls[name] = makeDiscoverCallConfig(call, ws.Config.RedirectTimeout)
+	}
 	if ws.Config.ClientIP.Mode != "" {
 		if err := ws.SetClientIPPolicy(ws.Config.ClientIP); err != nil {
 			return err
@@ -486,11 +494,6 @@ func (ws *WebServer) Start(ctx context.Context, logger *log.Logger) error {
 		weight := ws.Config.Weight
 		if weight <= 0 {
 			weight = 100
-		}
-
-		calls := make(map[string]string, len(ws.Config.Calls))
-		for name, call := range ws.Config.Calls {
-			calls[name] = makeDiscoverCallConfig(call, ws.Config.RedirectTimeout)
 		}
 
 		if registry != "" {
@@ -843,6 +846,9 @@ func (ws *WebServer) Reload() error {
 	nextConfig := cloneServiceConfig(previousConfig)
 	if err := config.Load(&nextConfig, "service"); err != nil {
 		return fmt.Errorf("load service config: %w", err)
+	}
+	if err := decodeAccessTokens(&nextConfig); err != nil {
+		return err
 	}
 	var nextClientIP *compiledClientIPPolicy
 	if nextConfig.ClientIP.Mode != "" {

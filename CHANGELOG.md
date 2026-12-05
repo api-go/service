@@ -1,3 +1,7 @@
+## [v1.5.59] - 2026-12-05
+
+- 支持 service Calls Token 与 AccessTokens 使用 confAES 密文，解密失败时兼容使用原文。
+
 ## [v1.5.58] - 2026-11-27
 
 - 移除 `/_discover/health` 的框架自动挂载及原实例开关。应用可通过常规路由注册自己的探针。
