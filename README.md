@@ -349,4 +349,4 @@ Release v1.5.56: verified with published dependencies and GOWORK=off; all tempor
 
 ### Service credentials
 
-AccessTokenRoot stores an encrypted random service root. AccessTokenCallers maps permitted caller application names to authorization levels. Credentials are derived from the root, caller name, and target service name. RequireAccessToken on route options enables automatic checking when no custom AuthChecker is registered. Custom checkers can call WebServer.ValidateAccessToken explicitly. The service-root-v1. and service-token-v1. prefixes identify formats only.
+AccessTokenRoot stores an encrypted random service root. AccessTokenCallers maps permitted caller application names to authorization levels. Credentials are derived from the root, caller name, and target service name. RequireAccessToken on route options enables automatic checking when no custom AuthChecker is registered. Custom checkers can call WebServer.ValidateAccessToken explicitly. Configuration values are plain URL-base64 ciphertext without a semantic prefix.

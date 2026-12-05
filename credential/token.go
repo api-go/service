@@ -17,8 +17,6 @@ import (
 
 const rootLabel = "api-go/service/root/v1:"
 const tokenLabel = "api-go/service/token/v1:"
-const rootPrefix = "service-root-v1."
-const callerPrefix = "service-token-v1."
 
 // NewRoot generates a random encrypted root for AccessTokenRoot.
 func NewRoot(aes *crypto.Symmetric) (string, error) {
@@ -33,29 +31,29 @@ func NewRoot(aes *crypto.Symmetric) (string, error) {
 	if err != nil {
 		return "", errors.New("cannot encrypt service root")
 	}
-	return rootPrefix + encoding.URLBase64(ciphertext), nil
+	return encoding.URLBase64(ciphertext), nil
 }
 
 // OpenCaller opens a versioned token and reports whether the value is versioned.
 func OpenCaller(aes *crypto.Symmetric, value string) (token []byte, versioned bool, err error) {
-	if len(value) >= len(rootPrefix) && value[:len(rootPrefix)] == rootPrefix {
-		return nil, true, errors.New("service root cannot be used as a caller token")
-	}
-	if len(value) < len(callerPrefix) || value[:len(callerPrefix)] != callerPrefix {
+	if aes == nil {
 		return nil, false, nil
 	}
-	if aes == nil {
-		return nil, true, errors.New("configuration AES is unavailable")
-	}
-	ciphertext, err := encoding.UnURLBase64(value[len(callerPrefix):])
+	ciphertext, err := encoding.UnURLBase64(value)
 	if err != nil {
-		return nil, true, errors.New("invalid caller token encoding")
+		return nil, false, nil
 	}
 	payload, err := aes.DecryptBytes(ciphertext)
 	defer safe.ZeroMemory(payload)
+	if err != nil {
+		return nil, false, nil
+	}
+	if IsRootPayload(payload) {
+		return nil, true, errors.New("service root cannot be used as a caller token")
+	}
 	wire, ok := bytes.CutPrefix(payload, []byte(tokenLabel))
-	if err != nil || !ok || len(wire) != 64 {
-		return nil, true, errors.New("invalid encrypted caller token")
+	if !ok || len(wire) != 64 {
+		return nil, false, nil
 	}
 	return bytes.Clone(wire), true, nil
 }
@@ -79,17 +77,14 @@ func Issue(source, destination *crypto.Symmetric, encryptedRoot, caller, target 
 	if err != nil {
 		return "", errors.New("cannot encrypt caller token")
 	}
-	return callerPrefix + encoding.URLBase64(encrypted), nil
+	return encoding.URLBase64(encrypted), nil
 }
 
 func Derive(aes *crypto.Symmetric, root, caller, target string) ([]byte, error) {
 	if aes == nil || caller == "" || target == "" {
 		return nil, errors.New("access token requires configuration AES, caller and target")
 	}
-	if len(root) < len(rootPrefix) || root[:len(rootPrefix)] != rootPrefix {
-		return nil, errors.New("invalid service root format")
-	}
-	ciphertext, err := encoding.UnURLBase64(root[len(rootPrefix):])
+	ciphertext, err := encoding.UnURLBase64(root)
 	if err != nil {
 		return nil, errors.New("invalid access token root encoding")
 	}
