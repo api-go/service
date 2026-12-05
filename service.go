@@ -1,9 +1,10 @@
 package service
 
 import (
+	"crypto/sha256"
+	"errors"
 	"github.com/api-go/log"
 	"github.com/api-go/watch"
-	"errors"
 	"math"
 	"reflect"
 	"regexp"
@@ -39,11 +40,26 @@ type webServiceType struct {
 
 // WebServiceOptions 服务注册选项
 type WebServiceOptions struct {
-	Priority int
-	NoDoc    bool
-	NoBody   bool
-	NoLog200 bool
-	Ext      map[string]any
+	RequireAccessToken bool // Require service credentials when no custom AuthChecker matches.
+	Priority           int
+	NoDoc              bool
+	NoBody             bool
+	NoLog200           bool
+	Ext                map[string]any
+}
+
+// ValidateAccessToken checks a configured service token and returns its auth level.
+// It is intended for custom AuthChecker implementations.
+func (ws *WebServer) ValidateAccessToken(token string) (int, bool) {
+	if token == "" {
+		return 0, false
+	}
+	tokens := ws.accessTokens.Load()
+	if tokens == nil || len(token) > 8192 {
+		return 0, false
+	}
+	level, ok := (*tokens)[sha256.Sum256([]byte(token))]
+	return level, ok
 }
 
 type websocketServiceType struct {

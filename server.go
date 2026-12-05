@@ -10,11 +10,14 @@ import (
 	gohttp "github.com/api-go/http"
 	"github.com/api-go/log"
 	"github.com/api-go/redis"
+	"github.com/api-go/safe"
+	"github.com/api-go/service/credential"
 	"github.com/api-go/starter"
 	"github.com/api-go/watch"
 	"github.com/gorilla/websocket"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -38,6 +41,7 @@ type assetPatternState struct {
 }
 
 type WebServer struct {
+	accessTokens          atomic.Pointer[map[[32]byte]int]
 	externalAddressPolicy atomic.Pointer[gohttp.ExternalAddressResolver]
 	clientIPPolicy        atomic.Pointer[compiledClientIPPolicy]
 	requestGate           atomic.Pointer[requestGateEntry]
@@ -404,9 +408,26 @@ func (ws *WebServer) Start(ctx context.Context, logger *log.Logger) error {
 	if err := decodeAccessTokens(&ws.Config); err != nil {
 		return err
 	}
+	tokens, err := compileAccessTokens(ws.Config)
+	if err != nil {
+		return err
+	}
 	calls := make(map[string]string, len(ws.Config.Calls))
 	for name, call := range ws.Config.Calls {
-		call.Token = decodeConfigToken(call.Token)
+		aes, _ := currentServiceAES()
+		wire, versioned, err := credential.OpenCaller(aes, call.Token)
+		if err != nil {
+			return fmt.Errorf("service call %q: %w", name, err)
+		}
+		if !versioned {
+			wire = decodeConfigSecret([]byte(call.Token))
+		}
+		if credential.IsRootPayload(wire) {
+			safe.ZeroMemory(wire)
+			return fmt.Errorf("service call %q: service root cannot be used as a caller token", name)
+		}
+		call.Token = string(wire)
+		safe.ZeroMemory(wire)
 		calls[name] = makeDiscoverCallConfig(call, ws.Config.RedirectTimeout)
 	}
 	if ws.Config.ClientIP.Mode != "" {
@@ -512,6 +533,7 @@ func (ws *WebServer) Start(ctx context.Context, logger *log.Logger) error {
 		}
 	}
 
+	ws.accessTokens.Store(tokens)
 	errChan := make(chan error, len(ws.servers))
 	ws.running = true
 	for index, server := range ws.servers {
@@ -626,6 +648,7 @@ func listenConfigKey(config listenConfig) string {
 
 func cloneServiceConfig(config ServiceConfig) ServiceConfig {
 	cloned := config
+	cloned.AccessTokenCallers = maps.Clone(config.AccessTokenCallers)
 	cloned.ExternalAddress.TrustedProxies = append([]string(nil), config.ExternalAddress.TrustedProxies...)
 	cloned.ClientIP.TrustedProxies = append([]string(nil), config.ClientIP.TrustedProxies...)
 	cloned.Calls = make(map[string]CallConfig, len(config.Calls))
@@ -850,6 +873,10 @@ func (ws *WebServer) Reload() error {
 	if err := decodeAccessTokens(&nextConfig); err != nil {
 		return err
 	}
+	tokens, err := compileAccessTokens(nextConfig)
+	if err != nil {
+		return err
+	}
 	var nextClientIP *compiledClientIPPolicy
 	if nextConfig.ClientIP.Mode != "" {
 		var err error
@@ -896,6 +923,7 @@ func (ws *WebServer) Reload() error {
 	}
 	ws.ApplyConfig()
 
+	ws.accessTokens.Store(tokens)
 	return ws.triggerReload()
 }
 

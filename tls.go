@@ -25,12 +25,14 @@ import (
 
 var (
 	serviceConfigAES *goCrypto.Symmetric
+	serviceCustomAES bool
 	serviceAESMu     sync.RWMutex
 )
 
 func init() {
 	goCrypto.OnSetDefaultAES(func(aes *goCrypto.Symmetric) {
 		serviceAESMu.Lock()
+		serviceCustomAES = serviceConfigAES != nil
 		serviceConfigAES = aes
 		serviceAESMu.Unlock()
 	})
@@ -252,4 +254,10 @@ func generateAutoCertificate() ([]byte, []byte, error) {
 		return nil, nil, fmt.Errorf("marshal private key: %w", err)
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: privateDER}), nil
+}
+
+func currentServiceAES() (*goCrypto.Symmetric, bool) {
+	serviceAESMu.RLock()
+	defer serviceAESMu.RUnlock()
+	return serviceConfigAES, serviceCustomAES
 }

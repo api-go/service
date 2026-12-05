@@ -510,6 +510,17 @@ func (ws *WebServer) checkAuth(authLevel int, options *WebServiceOptions, reques
 		ac = ws.webAuthChecker
 	}
 	if ac == nil {
+		if options.RequireAccessToken {
+			tokens := request.Request.Header.Values("Access-Token")
+			if len(tokens) != 1 {
+				return false, nil
+			}
+			level, ok := ws.ValidateAccessToken(tokens[0])
+			if !ok || level < authLevel {
+				return false, nil
+			}
+			return true, NewSession(request.SessionId(), logger)
+		}
 		sess := NewSession(request.SessionId(), logger)
 		if authLevel > 0 && sess.GetAuthLevel() < authLevel {
 			return false, sess

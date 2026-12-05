@@ -345,3 +345,8 @@ Human-readable output is always colored; -json emits ANSI-free JSONL for collect
 v1.5.56: dependency alignment with safe v1.5.6 / crypto v1.5.11. Development uses explicit local replacements; remove before release. Public API unchanged.
 
 Release v1.5.56: verified with published dependencies and GOWORK=off; all temporary replacements have been removed. Earlier development-validation notes describe historical local checks.
+
+
+### Service credentials
+
+AccessTokenRoot stores an encrypted random service root. AccessTokenCallers maps permitted caller application names to authorization levels. Credentials are derived from the root, caller name, and target service name. RequireAccessToken on route options enables automatic checking when no custom AuthChecker is registered. Custom checkers can call WebServer.ValidateAccessToken explicitly. The service-root-v1. and service-token-v1. prefixes identify formats only.

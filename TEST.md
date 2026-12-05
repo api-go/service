@@ -1,5 +1,11 @@
 # Service Module Test Report
 
+## v1.5.60 服务凭证验证（2026-12-05）
+
+- 验证版本化服务根密钥、调用方派生凭证、跨 AES 密钥签发和内存验证。
+- GOWORK=off go test -v ./... 与 GOWORK=off go test -bench=. ./... 通过。
+
+
 ## v1.5.59 配置 Token 加密验证（2026-12-05）
 
 - 覆盖 Calls 下游 Token 与 AccessTokens 配置键的 confAES 解密及明文回退。

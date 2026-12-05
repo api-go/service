@@ -50,6 +50,9 @@ type WebSocketProxyConfig struct {
 
 // ServiceConfig 核心服务配置
 type ServiceConfig struct {
+	AccessTokenRoot    string         // confAES ciphertext for a random service root
+	AccessTokenCallers map[string]int // Caller app names and their authorization levels
+
 	CompactProxyLog               bool                         // Replace proxy RequestLog with a compact ProxyLog; static/business requests are unaffected.
 	ExternalAddress               gohttp.ExternalAddressPolicy // 默认按已有 Request-ID 续传外部地址；可选 direct/trusted 增强
 	WebSocketProxy                WebSocketProxyConfig

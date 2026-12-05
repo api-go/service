@@ -1,3 +1,7 @@
+## [v1.5.60] - 2026-12-05
+
+- 增加按目标服务和调用方派生的服务凭证、内存验证表及自定义 AuthChecker 校验 API。
+
 ## [v1.5.59] - 2026-12-05
 
 - 支持 service Calls Token 与 AccessTokens 使用 confAES 密文，解密失败时兼容使用原文。
