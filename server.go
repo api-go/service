@@ -485,6 +485,8 @@ func (ws *WebServer) Start(ctx context.Context, logger *log.Logger) error {
 		}
 	}
 
+	discover.SetRequestIDMaker(IDMaker)
+
 	configs, err := parseListenConfigs(listenStr)
 	if err != nil {
 		return err
@@ -555,6 +557,7 @@ func (ws *WebServer) Start(ctx context.Context, logger *log.Logger) error {
 	case <-time.After(100 * time.Millisecond):
 	}
 
+	startLogCollection(ws.lifecycleCtx, ws.Config.App)
 	return nil
 }
 

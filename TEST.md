@@ -329,3 +329,13 @@ BenchmarkRouting-16              	 7076947	       154.3 ns/op
 BenchmarkIngressDirectGate-16    	  374089	      3260 ns/op	    6896 B/op	      44 allocs/op
 BenchmarkProxyWebSocket-16       	   32676	     35318 ns/op	  28.99 MB/s	    4906 B/op	      19 allocs/op
 ```
+
+## v1.5.61 验证（2026-12-13）
+
+- 使用正式依赖通过 go test -v ./... 和 go test -bench=. ./...，并用 go doc -all 核对导出接口。
+
+```text
+BenchmarkRouting-16              	 6008971	       185.3 ns/op
+BenchmarkIngressDirectGate-16    	  309068	      3895 ns/op	    6897 B/op	      44 allocs/op
+BenchmarkProxyWebSocket-16       	   29283	     38162 ns/op	  26.83 MB/s	    4927 B/op	      19 allocs/op
+```

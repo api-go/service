@@ -350,3 +350,7 @@ Release v1.5.56: verified with published dependencies and GOWORK=off; all tempor
 ### Service credentials
 
 AccessTokenRoot stores an encrypted random service root. AccessTokenCallers maps permitted caller application names to authorization levels. Credentials are derived from the root, caller name, and target service name. RequireAccessToken on route options enables automatic checking when no custom AuthChecker is registered. Custom checkers can call WebServer.ValidateAccessToken explicitly. Configuration values are plain URL-base64 ciphertext without a semantic prefix.
+
+### 后台日志采集
+
+设置 `LOG_COLLECTOR_URL` 和 `LOG_COLLECTOR_TOKEN` 后，WebServer 启动后台发送器，将本地 gzip 日志归档和字典增量发给收集器。默认使用应用名，允许用 `LOG_COLLECTOR_APP` 覆盖。收集器暂时不可用时继续写本地归档，恢复后从已确认的归档位置续传。该功能要求启用压缩文件日志。

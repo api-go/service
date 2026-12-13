@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"reflect"
 	"runtime/debug"
 	"strings"
@@ -28,6 +29,11 @@ func (rh *RouteHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ws := rh.ws
 	if ws == nil {
 		ws = DefaultServer
+	}
+	if r.Header.Get("X-Gateway-Instance-Probe") == "1" {
+		if instance := os.Getenv("DEPLOYMENT_INSTANCE_ID"); instance != "" {
+			w.Header().Set("X-Gateway-Instance", instance)
+		}
 	}
 	if r.Header == nil {
 		r.Header = make(http.Header)

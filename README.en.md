@@ -163,3 +163,5 @@ the service to apply downstream credential changes.
 Keys in `service.AccessTokens` support the same format. Startup and reload
 decode the keys and preserve their authorization levels. Duplicate tokens after
 decoding cause configuration loading to fail.
+
+Set `LOG_COLLECTOR_URL` and `LOG_COLLECTOR_TOKEN` to send compressed log archives during the service lifecycle. `LOG_COLLECTOR_APP` optionally overrides the application name.
