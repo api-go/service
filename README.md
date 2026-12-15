@@ -1,5 +1,7 @@
 # go/service (核心微服务框架)
 
+Discover v1.5.27 在启动时应用调用凭据并尝试预读节点。
+
 [English](README.en.md) | 简体中文
 
 极简、自动化的 Web 与 WebSocket 服务框架，实现极致的依赖注入与路由映射。

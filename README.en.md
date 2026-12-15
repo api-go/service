@@ -1,5 +1,7 @@
 [English](README.en.md) | [简体中文](README.md)
 
+Discover v1.5.27 applies caller credentials and attempts an initial node snapshot at startup.
+
 # go/service
 
 HTTP and WebSocket service framework with routing, dependency injection,

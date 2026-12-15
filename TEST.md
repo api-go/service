@@ -1,5 +1,10 @@
 # Service Module Test Report
 
+## v1.5.62 发布验证（2026-12-15）
+
+- 使用已发布依赖，通过 `GOWORK=off go test -v ./...` 和 `GOWORK=off go test -bench=. ./...`。使用 `GOWORK=off go doc -all` 与源码核对 API。
+- Apple M3 Max 基准结果示例：`BenchmarkRouting-16 6087825 187.3 ns/op`。
+
 ## v1.5.60 服务凭证验证（2026-12-05）
 
 - 验证版本化服务根密钥、调用方派生凭证、跨 AES 密钥签发和内存验证。
