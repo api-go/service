@@ -1,5 +1,20 @@
 # go/service (核心微服务框架)
 
+## ClientIP
+
+ClientIP.Mode 可设为 secure。空白名单只用 TCP 对端，配置白名单后仅信任匹配的对端。默认模式继续按 Request-ID 续传。
+```yaml
+service:
+  ClientIP:
+    Mode: secure
+    TrustedProxies: ["10.20.0.0/24"]
+```
+可信对端优先使用 X-Real-IP，缺失或为空时回退到 X-Forwarded-For。此配置独立于 PROXY Protocol 和外部 Host、协议的信任策略。
+
+## PROXY Protocol
+
+在 Start 前调用 WebServer.EnableProxyProtocol(client, external) 可为 HTTP 和 TLS 监听启用可选的 PROXY Protocol v1/v2。默认不开启解析。开启后，只有 trusted 或 secure 模式且 TCP 对端命中 ClientIPPolicy.TrustedProxies 才采纳 PROXY 地址。空策略消费协议头并保留原有 Request-ID 和 X-Real-IP 续传，无需白名单。两项入口策略由调用方维护，Service 重载配置时保留。
+
 Discover v1.5.27 在启动时应用调用凭据并尝试预读节点。
 
 [English](README.en.md) | 简体中文
@@ -191,7 +206,7 @@ service:
 ## Gateway ingress APIs (v1.5.46)
 
 - `WebServer.Handler() http.Handler`: 使用同一流水线，不启动 listener，适用于测试或嵌入。
-- `WebServer.SetClientIPPolicy(ClientIPPolicy) error`: 原子替换 IP 信任策略；Mode 为 legacy/direct/trusted，Header 为 X-Forwarded-For（默认）、X-Real-IP 或 X-Client-IP。trusted 必须提供 TrustedProxies；非法 hop 终止信任。
+- `WebServer.SetClientIPPolicy(ClientIPPolicy) error`: 原子替换 IP 信任策略；Mode 为 legacy/direct/trusted/secure，Header 默认留空；已有配置可指定 X-Forwarded-For、X-Real-IP 或 X-Client-IP。trusted 必须提供 TrustedProxies；非法 hop 终止信任。
 - `WebServer.SetRequestGate(RequestGate)`: 请求 Body 未读取时执行，早于 HTTPS 重定向、Rewrite、Proxy、Static。返回 true 表示响应已处理。
 - `RelayClientIP(request)`: 外部入口在解析真实 IP 后清理并覆盖代理 IP 头，供内部 relay 使用；不提供上游身份认证。
 - `PrepareHostPolicy(HostPolicy)`: 校验并编译代理、重写、静态目录、HTTPS 跳转及 native Gate；返回不可变 PreparedHostPolicy。
@@ -204,7 +219,6 @@ service:
   ClientIP:
     Mode: trusted
     TrustedProxies: ["10.0.0.0/24", "2001:db8:1::/64"]
-    Header: X-Forwarded-For
 ```
 
 只信任明确配置的上级代理；上级必须正确覆盖/追加所选 Header。默认 legacy 仅适用于由网络边界保护的内部服务。TLS 证书更新作用于新握手，请求策略更新作用于新请求。

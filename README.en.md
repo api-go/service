@@ -1,5 +1,20 @@
 [English](README.en.md) | [简体中文](README.md)
 
+## ClientIP
+
+ClientIP.Mode accepts secure. An empty allowlist uses the socket peer. Only listed peers may supply client IP headers. The default retains Request-ID relay.
+```yaml
+service:
+  ClientIP:
+    Mode: secure
+    TrustedProxies: ["10.20.0.0/24"]
+```
+Trusted peers use X-Real-IP first, falling back to X-Forwarded-For when absent or empty. Explicit Header overrides are preserved. This setting is independent of PROXY Protocol and external host and scheme policies.
+
+## PROXY Protocol
+
+Call WebServer.EnableProxyProtocol(client, external) before Start to accept optional PROXY Protocol v1/v2 on HTTP and TLS listeners. Parsing is off by default. Only matching peers in trusted or secure mode can supply a PROXY address. Empty policies consume the preamble and retain internal X-Real-IP relay with Request-ID, without an allowlist. The caller controls both ingress policies across service reloads.
+
 Discover v1.5.27 applies caller credentials and attempts an initial node snapshot at startup.
 
 # go/service

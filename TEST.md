@@ -1,5 +1,14 @@
 # Service Module Test Report
 
+## v1.5.63 发布验证（2026-12-25）
+
+- 已发布依赖下通过 `GOWORK=off go test -v ./...` 和 `GOWORK=off go test -bench=. ./...`。本机基准 BenchmarkIngressDirectGate 为 3304 ns/op、6896 B/op、44 allocs/op。
+- 本地无 ai/tools/getExports，使用 `GOWORK=off go doc -all` 与导出源码核对 ClientIPPolicy 和 WebServer.EnableProxyProtocol。
+
+TestSecureClientIPConfig 覆盖 secure 空名单、未命中、IP、CIDR、X-Real-IP 优先、缺失回退和旧 Header 配置。BenchmarkProxyProtocolHTTP 对比复用及新建 HTTP 连接时启用和关闭解析的成本。
+
+TestProxyProtocolPolicies 检查默认策略和非法地址。TestProxyProtocolRetainsInternalRelay 验证空策略消费 PROXY 头并保留内部 X-Real-IP 续传。真实 HTTP/TLS 连接由 Gateway 的 TestProxyProtocolIngress 覆盖。
+
 ## v1.5.62 发布验证（2026-12-15）
 
 - 使用已发布依赖，通过 `GOWORK=off go test -v ./...` 和 `GOWORK=off go test -bench=. ./...`。使用 `GOWORK=off go doc -all` 与源码核对 API。

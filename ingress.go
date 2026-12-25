@@ -1,8 +1,8 @@
 package service
 
 import (
-	gohttp "github.com/api-go/http"
 	"fmt"
+	gohttp "github.com/api-go/http"
 	"net"
 	"net/http"
 	"net/netip"
@@ -10,11 +10,12 @@ import (
 )
 
 // ClientIPPolicy selects legacy internal relay handling, direct peers, or explicitly trusted proxies.
+// Mode secure uses the socket peer unless TrustedProxies is populated.
 // An empty Mode retains the existing Request-ID based behavior for internal services.
 type ClientIPPolicy struct {
 	Mode           string
 	TrustedProxies []string
-	Header         string
+	Header         string // Optional override. Default: X-Real-IP, then X-Forwarded-For.
 }
 type compiledClientIPPolicy struct {
 	mode     string
@@ -24,6 +25,12 @@ type compiledClientIPPolicy struct {
 
 func compileClientIPPolicy(policy ClientIPPolicy) (*compiledClientIPPolicy, error) {
 	mode := policy.Mode
+	if mode == "secure" {
+		mode = "direct"
+		if len(policy.TrustedProxies) > 0 {
+			mode = "trusted"
+		}
+	}
 	if mode == "" {
 		mode = "legacy"
 	}
@@ -31,10 +38,7 @@ func compileClientIPPolicy(policy ClientIPPolicy) (*compiledClientIPPolicy, erro
 		return nil, fmt.Errorf("invalid client IP mode %q", mode)
 	}
 	header := http.CanonicalHeaderKey(policy.Header)
-	if header == "" {
-		header = "X-Forwarded-For"
-	}
-	if header != "X-Forwarded-For" && header != "X-Real-Ip" && header != "X-Client-Ip" {
+	if header != "" && header != "X-Forwarded-For" && header != "X-Real-Ip" && header != "X-Client-Ip" {
 		return nil, fmt.Errorf("unsupported client IP header")
 	}
 	compiled := &compiledClientIPPolicy{mode: mode, header: header}
@@ -85,14 +89,31 @@ func (ws *WebServer) resolveClientIP(request *Request, hadRequestID bool) {
 	if err != nil || policy.mode == "direct" || !policy.trusts(address) {
 		return
 	}
-	if policy.header != "X-Forwarded-For" {
-		if value := normalizedClientIP(request.Header().Get(policy.header)); value != "" {
+	if conn, ok := request.Context().Value(proxyConnKey{}).(*proxyConn); ok {
+		if h := conn.ProxyHeader(); h != nil {
+			if h.Command.IsProxy() {
+				if source, ok := h.SourceAddr.(*net.TCPAddr); ok {
+					request.clientIP = source.IP.String()
+				}
+			}
+			return
+		}
+	}
+	header := policy.header
+	if header == "" {
+		header = "X-Real-Ip"
+		if request.Header().Get(header) == "" {
+			header = "X-Forwarded-For"
+		}
+	}
+	if header != "X-Forwarded-For" {
+		if value := normalizedClientIP(request.Header().Get(header)); value != "" {
 			request.clientIP = value
 		}
 		return
 	}
 	// Walk right to left; an invalid hop terminates trust rather than being skipped.
-	hops := strings.Split(request.Header().Get(policy.header), ",")
+	hops := strings.Split(strings.Join(request.Header().Values(header), ","), ",")
 	for index := len(hops) - 1; index >= 0; index-- {
 		if !policy.trusts(address) {
 			break

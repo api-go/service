@@ -56,7 +56,7 @@ type ServiceConfig struct {
 	CompactProxyLog               bool                         // Replace proxy RequestLog with a compact ProxyLog; static/business requests are unaffected.
 	ExternalAddress               gohttp.ExternalAddressPolicy // 默认按已有 Request-ID 续传外部地址；可选 direct/trusted 增强
 	WebSocketProxy                WebSocketProxyConfig
-	ClientIP                      ClientIPPolicy        // 空模式保留内部兼容；Gateway 使用 direct/trusted
+	ClientIP                      ClientIPPolicy        // 空模式保留内部续传，secure 仅信任白名单
 	App                           string                // 应用名称。优先从环境变量 DISCOVER_APP 获取，若为空则自动通过代码检测。
 	Register                      string                // 发现服务注册中心地址。支持 Redis URL 或 Redis 配置名称。
 	Weight                        int                   // 当前节点在发现服务中的权重 (默认 100)

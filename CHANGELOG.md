@@ -1,3 +1,12 @@
+## [v1.5.63] - 2026-12-25
+
+- 依赖对齐 Log v1.5.23。
+
+- 可信对端默认优先使用 X-Real-IP，缺失或为空时回退到 X-Forwarded-For。
+- ClientIP.Mode 可设为 secure。空白名单只用 TCP 对端，配置白名单后仅信任匹配的对端。默认模式继续按 Request-ID 续传。
+
+- 在 Start 前调用 WebServer.EnableProxyProtocol(client, external) 可为 HTTP 和 TLS 监听启用可选的 PROXY Protocol v1/v2。默认不开启解析。开启后，只有 trusted 或 secure 模式且 TCP 对端命中 ClientIPPolicy.TrustedProxies 才采纳 PROXY 地址。空策略消费协议头并保留原有 Request-ID 和 X-Real-IP 续传，无需白名单。两项入口策略由调用方维护，Service 重载配置时保留。
+
 ## [v1.5.62] - 2026-12-15
 
 - 依赖对齐 Discover v1.5.27、Starter v1.5.18 和 Shell v1.5.10。

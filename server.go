@@ -43,6 +43,7 @@ type assetPatternState struct {
 type WebServer struct {
 	accessTokens          atomic.Pointer[map[[32]byte]int]
 	externalAddressPolicy atomic.Pointer[gohttp.ExternalAddressResolver]
+	proxyProtocol         bool
 	clientIPPolicy        atomic.Pointer[compiledClientIPPolicy]
 	requestGate           atomic.Pointer[requestGateEntry]
 	managedPolicies       atomic.Pointer[hostPolicyRegistry]
@@ -430,12 +431,12 @@ func (ws *WebServer) Start(ctx context.Context, logger *log.Logger) error {
 		safe.ZeroMemory(wire)
 		calls[name] = makeDiscoverCallConfig(call, ws.Config.RedirectTimeout)
 	}
-	if ws.Config.ClientIP.Mode != "" {
+	if !ws.proxyProtocol && ws.Config.ClientIP.Mode != "" {
 		if err := ws.SetClientIPPolicy(ws.Config.ClientIP); err != nil {
 			return err
 		}
 	}
-	if ws.Config.ExternalAddress.Mode != "" || len(ws.Config.ExternalAddress.TrustedProxies) > 0 || ws.externalAddressPolicy.Load() == nil {
+	if !ws.proxyProtocol && (ws.Config.ExternalAddress.Mode != "" || len(ws.Config.ExternalAddress.TrustedProxies) > 0 || ws.externalAddressPolicy.Load() == nil) {
 		if err := ws.SetExternalAddressPolicy(ws.Config.ExternalAddress); err != nil {
 			return err
 		}
@@ -618,6 +619,9 @@ func (ws *WebServer) createListeners(configs []listenConfig) ([]net.Listener, []
 			closeCreated()
 			return nil, nil, nil, fmt.Errorf("failed to listen on %s: %w", config.addr, err)
 		}
+		if ws.proxyProtocol {
+			listener = proxyListener{listener}
+		}
 		if config.protocol == "https" || config.protocol == "h2" {
 			if tlsConf == nil {
 				tlsConf, err = ws.tlsConfig()
@@ -634,6 +638,9 @@ func (ws *WebServer) createListeners(configs []listenConfig) ([]net.Listener, []
 			handler = h2c.NewHandler(handler, &http2.Server{})
 		}
 		server := &http.Server{Handler: handler, ReadTimeout: time.Duration(ws.Config.ReadTimeout) * time.Millisecond, ReadHeaderTimeout: time.Duration(ws.Config.ReadHeaderTimeout) * time.Millisecond, WriteTimeout: time.Duration(ws.Config.WriteTimeout) * time.Millisecond, IdleTimeout: time.Duration(ws.Config.IdleTimeout) * time.Millisecond, MaxHeaderBytes: ws.Config.MaxHeaderBytes}
+		if ws.proxyProtocol {
+			server.ConnContext = proxyContext
+		}
 		if ws.lifecycleCtx != nil {
 			lifecycleCtx := ws.lifecycleCtx
 			server.BaseContext = func(net.Listener) context.Context { return lifecycleCtx }
@@ -881,16 +888,20 @@ func (ws *WebServer) Reload() error {
 		return err
 	}
 	var nextClientIP *compiledClientIPPolicy
-	if nextConfig.ClientIP.Mode != "" {
+	if !ws.proxyProtocol && nextConfig.ClientIP.Mode != "" {
 		var err error
 		nextClientIP, err = compileClientIPPolicy(nextConfig.ClientIP)
 		if err != nil {
 			return err
 		}
 	}
-	nextExternalAddress, err := gohttp.NewExternalAddressResolver(nextConfig.ExternalAddress)
-	if err != nil {
-		return err
+	var nextExternalAddress *gohttp.ExternalAddressResolver
+	if !ws.proxyProtocol {
+		var err error
+		nextExternalAddress, err = gohttp.NewExternalAddressResolver(nextConfig.ExternalAddress)
+		if err != nil {
+			return err
+		}
 	}
 	ws.Config = nextConfig
 	listenStr := strings.TrimSpace(ws.Config.Listen)
@@ -920,7 +931,9 @@ func (ws *WebServer) Reload() error {
 		ws.tlsMu.Unlock()
 		return err
 	}
-	ws.externalAddressPolicy.Store(nextExternalAddress)
+	if nextExternalAddress != nil {
+		ws.externalAddressPolicy.Store(nextExternalAddress)
+	}
 	if nextClientIP != nil {
 		ws.clientIPPolicy.Store(nextClientIP)
 	}

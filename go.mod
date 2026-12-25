@@ -12,7 +12,7 @@ require (
 	github.com/api-go/http v1.5.19
 	github.com/api-go/id v1.5.10
 	github.com/api-go/jsmod v1.5.6
-	github.com/api-go/log v1.5.22
+	github.com/api-go/log v1.5.23
 	github.com/api-go/rand v1.5.5
 	github.com/api-go/redis v1.5.26
 	github.com/api-go/safe v1.5.6
@@ -23,6 +23,7 @@ require (
 	github.com/evanw/esbuild v0.28.2
 	github.com/gobwas/glob v0.2.3
 	github.com/gorilla/websocket v1.5.3
+	github.com/pires/go-proxyproto v0.12.0
 	github.com/tdewolff/minify/v2 v2.24.17
 	github.com/tdewolff/parse/v2 v2.8.16
 	golang.org/x/net v0.54.0
