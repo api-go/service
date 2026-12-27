@@ -14,6 +14,12 @@ import (
 
 // Session 会话对象
 type Session struct {
+	loadErr   error
+	once      sync.Once
+	logger    *log.Logger
+	redisName string
+	timeout   int
+
 	id            string
 	conn          *redis.Redis
 	data          map[string]any
@@ -29,40 +35,58 @@ var (
 
 // NewSession 创建或加载会话
 func NewSession(id string, logger *log.Logger) *Session {
-	data := map[string]any{}
-	var conn *redis.Redis
+	s := requestSession(id, logger, Config)
+	s.ensureLoaded()
+	return s
+}
 
-	timeout := Config.SessionTimeout
+func requestSession(id string, logger *log.Logger, config *ServiceConfig) *Session {
+	timeout := config.SessionTimeout
 	if timeout <= 0 {
 		timeout = 3600
 	}
+	return &Session{id: id, logger: logger, redisName: config.SessionRedis, timeout: timeout}
+}
 
-	if Config.SessionRedis != "" {
-		conn = redis.GetRedis(Config.SessionRedis, logger)
-		err := conn.GET("SESS_" + id).To(&data)
-		if err == nil {
-			_ = conn.EXPIRE("SESS_"+id, timeout)
+func (s *Session) ensureLoaded() {
+	s.once.Do(func() {
+		s.data = map[string]any{}
+		s.funcAuthCache = map[string]bool{}
+		if s.id == "" {
+			return
 		}
-	} else {
-		memorySessionDataLock.RLock()
-		if d, ok := memorySessionData[id]; ok && d != nil {
-			for k, v := range d {
-				data[k] = v
+		if s.redisName != "" {
+			s.conn = redis.GetRedis(s.redisName, s.logger)
+			data := map[string]any{}
+			result := s.conn.GET("SESS_" + s.id)
+			if result.Error != nil {
+				s.loadErr = result.Error
+				return
 			}
+			if len(result.Bytes()) == 0 {
+				return
+			}
+			if s.loadErr = result.To(&data); s.loadErr == nil && data != nil {
+				s.data = data
+				_ = s.conn.EXPIRE("SESS_"+s.id, s.timeout)
+			}
+			return
 		}
-		memorySessionDataLock.RUnlock()
-	}
-
-	return &Session{
-		id:            id,
-		conn:          conn,
-		data:          data,
-		funcAuthCache: map[string]bool{},
-	}
+		memorySessionDataLock.RLock()
+		defer memorySessionDataLock.RUnlock()
+		d := memorySessionData[s.id]
+		if saved, ok := d["_time"].(int64); ok && time.Now().Unix()-saved >= int64(s.timeout) {
+			return
+		}
+		for k, v := range d {
+			s.data[k] = v
+		}
+	})
 }
 
 // Set 设置会话数据
 func (s *Session) Set(key string, value any) {
+	s.ensureLoaded()
 	s.lock.Lock()
 	defer s.lock.Unlock()
 	s.data[key] = value
@@ -70,6 +94,7 @@ func (s *Session) Set(key string, value any) {
 
 // Get 获取会话数据
 func (s *Session) Get(key string) any {
+	s.ensureLoaded()
 	s.lock.RLock()
 	defer s.lock.RUnlock()
 	return s.data[key]
@@ -77,6 +102,7 @@ func (s *Session) Get(key string) any {
 
 // Load 批量读取会话数据，keys 为空时返回全部数据
 func (s *Session) Load(keys []string) map[string]any {
+	s.ensureLoaded()
 	s.lock.RLock()
 	defer s.lock.RUnlock()
 
@@ -99,6 +125,7 @@ func (s *Session) Load(keys []string) map[string]any {
 
 // Remove 移除会话数据，支持传入多个 key
 func (s *Session) Remove(keys ...string) {
+	s.ensureLoaded()
 	s.lock.Lock()
 	defer s.lock.Unlock()
 	for _, key := range keys {
@@ -118,19 +145,23 @@ func (s *Session) GetAuthLevel() int {
 
 // Save 保存会话数据，可选传入 map 用于批量设置后保存
 func (s *Session) Save(args ...map[string]any) error {
+	if s.id == "" {
+		return errors.New("session disabled or missing ID")
+	}
+	s.ensureLoaded()
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
+	if s.loadErr != nil {
+		return s.loadErr
+	}
 	if len(args) > 0 && args[0] != nil {
 		for k, v := range args[0] {
 			s.data[k] = v
 		}
 	}
 
-	timeout := Config.SessionTimeout
-	if timeout <= 0 {
-		timeout = 3600
-	}
+	timeout := s.timeout
 
 	if s.conn == nil {
 		now := time.Now().Unix()
@@ -178,6 +209,7 @@ func clearMemorySession(timeout int64) {
 
 // AuthFuncs 检查权限
 func (s *Session) AuthFuncs(needFuncs ...string) bool {
+	s.ensureLoaded()
 	if len(needFuncs) == 0 {
 		return true
 	}

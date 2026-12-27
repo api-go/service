@@ -8,6 +8,7 @@ import (
 
 func TestClientKeyHeadersSynchronizeCookies(t *testing.T) {
 	ws := NewWebServer()
+	ws.Config.SessionMode, ws.Config.DeviceMode = "all", "all"
 	ws.SetClientKeys("Device-ID", "", "Session-ID")
 	req := httptest.NewRequest("GET", "/", nil)
 	req.Header.Set("Session-ID", "authenticated-session")
@@ -35,6 +36,7 @@ func TestClientKeyHeadersSynchronizeCookies(t *testing.T) {
 
 func TestClientKeyHeadersDoNotRewriteMatchingCookies(t *testing.T) {
 	ws := NewWebServer()
+	ws.Config.SessionMode, ws.Config.DeviceMode = "all", "all"
 	ws.SetClientKeys("Device-ID", "", "Session-ID")
 	req := httptest.NewRequest("GET", "/", nil)
 	req.Header.Set("Session-ID", "same-session")

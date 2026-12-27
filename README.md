@@ -68,7 +68,7 @@ service.Host("*").WebSocket("/ws", func(conn *websocket.Conn, logger *log.Logger
 ```
 
 ### 4. 会话管理 (Session)
-框架内置了会话管理机制，支持内存存储和 Redis 存储。
+自动会话和设备标识默认关闭。使用下方登录和鉴权示例前，请在 service 配置中设置 `SessionMode: all`。设备标识按需独立开启。会话支持内存和 Redis 存储。
 
 - **获取会话**: 在服务方法中注入 `*service.Session` 参数。
 - **自动鉴权**: 如果未设置自定义 `AuthChecker`，框架将自动检查 Session 中的 `_authLevel` 是否满足接口要求。
@@ -370,3 +370,29 @@ AccessTokenRoot stores an encrypted random service root. AccessTokenCallers maps
 ### 后台日志采集
 
 设置 `LOG_COLLECTOR_URL` 和 `LOG_COLLECTOR_TOKEN` 后，WebServer 启动后台发送器，将本地 gzip 日志归档和字典增量发给收集器。默认使用应用名，允许用 `LOG_COLLECTOR_APP` 覆盖。收集器暂时不可用时继续写本地归档，恢复后从已确认的归档位置续传。该功能要求启用压缩文件日志。
+
+### 代理监听服务
+
+```yaml
+service:
+  Proxies:
+    "*":
+      "/public/*": "https://upstream.example.com/*"
+      "/internal/*": "orders/*"
+      "/trusted/*":
+        To: "https://trusted.example.com/*"
+        DiscoverHeaders: true
+```
+
+SessionMode 和 DeviceMode 分别控制本机的会话和设备标识，支持 SetClientKeys 自定义名称。省略时均为 off。需要恢复原默认行为的应用须将两项显式设为 all。SetClientKeys 仅修改字段名称。
+
+| 模式 | 读取 | 自动响应 |
+| --- | --- | --- |
+| off | 不处理 | 不签发 |
+| headerOnly | 请求头 | 无请求头标识时返回响应头 |
+| cookieOnly | Cookie | 缺少标识时签发 Cookie |
+| all | 请求头优先，其次 Cookie | 补齐响应头，按需同步 Cookie |
+
+旧配置 SessionWithoutCookie 或 DeviceWithoutCookie 为 true 时，升级前将对应模式改为 headerOnly。默认鉴权仅在权限级别大于零时读取会话，业务使用注入的 Session 时按需加载。显式调用 NewSession 立即加载。默认使用进程内存，SessionRedis 可指定 Redis。关闭会话时默认会话鉴权拒绝访问，注入对象无法保存。
+
+App-Name 和 App-Version 按需映射。服务名通过 Discover 传递治理信息。HTTP 和 WebSocket 的 URL 代理默认过滤内部治理头，包括内网地址。仅对可信目标设置 ProxyRule.DiscoverHeaders 为 true。保留请求 ID、标准代理头和业务头。身份模式不删除业务 Cookie、下游 Set-Cookie 或下游身份响应头。直接 URL 代理保留已知请求长度，未知长度正文按流转发。

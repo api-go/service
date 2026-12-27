@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"github.com/api-go/cast"
 	"github.com/api-go/config"
 	"github.com/api-go/discover"
 	gohttp "github.com/api-go/http"
@@ -238,16 +239,18 @@ func (ws *WebServer) ApplyConfig() {
 	defer ws.hostPoliciesLock.Unlock()
 
 	// 1. Proxies KV 解析
+	previousProxies := ws.fileProxies
 	ws.fileProxies = make(map[string][]*proxyType)
-	for host, kv := range ws.Config.Proxies {
-		h := host
-		if h == "*" {
-			h = ""
+	for h := range previousProxies {
+		if _, exists := ws.Config.Proxies[h]; !exists {
+			ws.rebuildProxiesUnderLock(h)
 		}
+	}
+	for h, kv := range ws.Config.Proxies {
 		rules := make([]*proxyType, 0, len(kv))
 		for path, val := range kv {
 			if to, ok := val.(string); ok {
-				rules = append(rules, parseProxyRule(0, path, "", "", to))
+				rules = append(rules, parseProxyRule(0, path, "", "", to, false))
 			} else {
 				// 对象模式
 				m := make(map[string]any)
@@ -255,11 +258,11 @@ func (ws *WebServer) ApplyConfig() {
 					m = tm
 				}
 				rules = append(rules, parseProxyRule(
-					int(reflect.ValueOf(m["Auth"]).Int()), // Simplified
+					cast.Int(m["Auth"]),
 					path,
-					fmt.Sprint(m["ToApp"]),
-					fmt.Sprint(m["ToPath"]),
-					fmt.Sprint(m["To"]),
+					cast.String(m["ToApp"]),
+					cast.String(m["ToPath"]),
+					cast.String(m["To"]), cast.Bool(m["DiscoverHeaders"]),
 				))
 			}
 		}
@@ -405,6 +408,9 @@ func (ws *WebServer) Start(ctx context.Context, logger *log.Logger) error {
 	// 初始加载配置
 	if err := config.Load(&ws.Config, "service"); err != nil {
 		logger.Error("failed to load config during start", "error", err.Error())
+	}
+	if err := validateIdentityModes(&ws.Config); err != nil {
+		return err
 	}
 	if err := decodeAccessTokens(&ws.Config); err != nil {
 		return err
@@ -880,6 +886,9 @@ func (ws *WebServer) Reload() error {
 	if err := config.Load(&nextConfig, "service"); err != nil {
 		return fmt.Errorf("load service config: %w", err)
 	}
+	if err := validateIdentityModes(&nextConfig); err != nil {
+		return err
+	}
 	if err := decodeAccessTokens(&nextConfig); err != nil {
 		return err
 	}
@@ -987,4 +996,15 @@ func Start() {
 			starter.Wait()
 		}
 	})
+}
+
+func validateIdentityModes(cfg *ServiceConfig) error {
+	for name, mode := range map[string]string{"SessionMode": cfg.SessionMode, "DeviceMode": cfg.DeviceMode} {
+		switch mode {
+		case "", "off", "headerOnly", "cookieOnly", "all":
+		default:
+			return fmt.Errorf("invalid service.%s %q: expected off, headerOnly, cookieOnly or all", name, mode)
+		}
+	}
+	return nil
 }

@@ -1,3 +1,12 @@
+## [v1.5.64] - 2026-12-27
+
+**不兼容变更：自动会话和设备标识默认关闭。** 依赖自动会话、身份 Cookie 或默认 Session 鉴权的应用需在升级前显式配置对应模式。恢复旧默认行为请在 service 下设置 SessionMode 和 DeviceMode 为 all。仅调用 SetClientKeys 或配置 SessionRedis 不会开启自动身份管理。显式 NewSession 和独立业务 Cookie 不受影响。
+
+- SessionMode、DeviceMode 支持 off（默认）、headerOnly、cookieOnly 和 all。移除 SessionWithoutCookie、DeviceWithoutCookie，原 true 配置需迁移为 headerOnly。
+- 注入会话按需加载，默认鉴权仅在正权限级别读取，禁止空 ID 存储。
+- URL 代理默认过滤 Discover 治理头，保留请求追踪和业务 Cookie。需要传递时按规则设置 DiscoverHeaders 为 true。服务名代理继续自动传递。
+- 直接 URL 代理流式转发已知长度的请求时保留 Content-Length。
+
 ## [v1.5.63] - 2026-12-25
 
 - 依赖对齐 Log v1.5.23。

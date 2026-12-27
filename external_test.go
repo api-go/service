@@ -1,10 +1,10 @@
 package service_test
 
 import (
+	"context"
 	"github.com/api-go/discover"
 	gohttp "github.com/api-go/http"
 	"github.com/api-go/service"
-	"context"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
 	"net/http"
@@ -66,7 +66,7 @@ func TestExternalProxyMultiHopAndConcurrentIsolation(t *testing.T) {
 	makeProxy := func(target string) *service.WebServer {
 		ws := service.NewWebServer()
 		ws.Config.NoLogGets = true
-		ws.Host("*").Proxy(0, "/*", target+"/*")
+		ws.ReplaceProxies("*", []service.ProxyRule{{Path: "/*", To: target + "/*", DiscoverHeaders: true}})
 		ws.ReplaceForceHTTPS("*", true)
 		return ws
 	}

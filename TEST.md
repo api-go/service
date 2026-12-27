@@ -1,5 +1,20 @@
 # Service Module Test Report
 
+## v1.5.64 发布验证（2026-12-27）
+
+GOWORK=off 下全量测试、基准、代理及身份专项竞态检查通过。getExports 未安装，使用 go doc 与导出源码交叉核对 ServiceConfig、ProxyRule 和 Session。
+
+BenchmarkProxyProtocolHTTP（连接复用）普通请求 39244 ns/op，启用 PROXY 协议 38555 ns/op。BenchmarkProxyWebSocket 34004 ns/op，4911 B/op，19 allocs/op。
+
+
+- 省略身份配置时不签发标识，默认会话鉴权拒绝受保护请求。显式开启会话的下游可经默认网关签发和复用 Cookie。
+
+- TestIdentityModes、TestSessionOffAndLazyAuth 和 TestIdentityFromDownstream 验证四种模式、延迟读取、禁用时拒绝鉴权和下游会话复用。
+
+- TestIdentityModesCustomKeys 验证自定义身份字段在开关两种状态下的行为、请求 ID、Discover 元数据和业务 Cookie。
+- TestProxyIdentityAndFraming 覆盖身份和 Discover 配置和代理日志模式的组合、已知长度、分块正文和空请求。
+- TestExternalProxyDefault 和 TestManagedDiscoverHeadersPerRule 验证按规则隔离治理头，默认，直接 URL 代理仅传递可信客户 IP、请求 ID 和业务头，不自动签发客户端身份，保留上游多条 Set-Cookie。
+
 ## v1.5.63 发布验证（2026-12-25）
 
 - 已发布依赖下通过 `GOWORK=off go test -v ./...` 和 `GOWORK=off go test -bench=. ./...`。本机基准 BenchmarkIngressDirectGate 为 3304 ns/op、6896 B/op、44 allocs/op。

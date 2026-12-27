@@ -525,9 +525,9 @@ func (ws *WebServer) checkAuth(authLevel int, options *WebServiceOptions, reques
 			if !ok || level < authLevel {
 				return false, nil
 			}
-			return true, NewSession(request.SessionId(), logger)
+			return true, requestSession(request.SessionId(), logger, &ws.Config)
 		}
-		sess := NewSession(request.SessionId(), logger)
+		sess := requestSession(request.SessionId(), logger, &ws.Config)
 		if authLevel > 0 && sess.GetAuthLevel() < authLevel {
 			return false, sess
 		}
@@ -535,7 +535,7 @@ func (ws *WebServer) checkAuth(authLevel int, options *WebServiceOptions, reques
 	}
 	pass, obj := ac(authLevel, logger, &request.RequestURI, args, request, response, options)
 	if pass && obj == nil {
-		obj = NewSession(request.SessionId(), logger)
+		obj = requestSession(request.SessionId(), logger, &ws.Config)
 	}
 	return pass, obj
 }
@@ -619,79 +619,49 @@ func outputResult(response *Response, result any) {
 		_, _ = response.Write(data)
 	}
 }
-func (ws *WebServer) handleClientKeys(request *Request, response *Response) {
-	// SessionId
-	if ws.usedSessionIdKey != "" {
-		hasRequestSessionId := false
-		sessionId := request.Header().Get(ws.usedSessionIdKey)
-		if sessionId != "" {
-			hasRequestSessionId = true
-			if !ws.Config.SessionWithoutCookie {
-				cookie := request.GetCookie(ws.usedSessionIdKey)
-				if cookie == nil || cookie.Value != sessionId {
-					http.SetCookie(response.Writer, &http.Cookie{Name: ws.usedSessionIdKey, Value: sessionId, Path: "/", HttpOnly: true})
-				}
-			}
-		} else if !ws.Config.SessionWithoutCookie {
-			if ck := request.GetCookie(ws.usedSessionIdKey); ck != nil {
-				sessionId = ck.Value
-			}
-		}
-		if sessionId == "" {
-			if ws.sessionIdMaker != nil {
-				sessionId = ws.sessionIdMaker()
-			} else {
-				sessionId = IDMaker.Get11Bytes900MPerSecond()
-			}
-			if !ws.Config.SessionWithoutCookie {
-				http.SetCookie(response.Writer, &http.Cookie{
-					Name:     ws.usedSessionIdKey,
-					Value:    sessionId,
-					Path:     "/",
-					HttpOnly: true,
-				})
-			}
-		}
-		request.Request.Header.Set(discover.HeaderSessionId, sessionId)
-		if !hasRequestSessionId {
-			response.Header().Set(ws.usedSessionIdKey, sessionId)
+func applyIdentity(request *Request, response *Response, mode, key, internal string, device bool, makeID func() string) bool {
+	header := mode == "all" || mode == "headerOnly"
+	cookies := mode == "all" || mode == "cookieOnly"
+	if key == "" || (!header && !cookies) {
+		return false
+	}
+	var supplied, stored string
+	if header {
+		supplied = request.Header().Get(key)
+	}
+	if cookies {
+		if ck := request.GetCookie(key); ck != nil {
+			stored = ck.Value
 		}
 	}
+	id := supplied
+	if id == "" {
+		id = stored
+	}
+	if id == "" {
+		if makeID != nil {
+			id = makeID()
+		} else {
+			id = IDMaker.Get11Bytes900MPerSecond()
+		}
+	}
+	if cookies && stored != id {
+		ck := &http.Cookie{Name: key, Value: id, Path: "/", HttpOnly: true}
+		if device {
+			ck.Expires = time.Now().AddDate(10, 0, 0)
+		}
+		http.SetCookie(response.Writer, ck)
+	}
+	if header && supplied == "" {
+		response.Header().Set(key, id)
+	}
+	request.Request.Header.Set(internal, id)
+	return true
+}
 
-	// DeviceId
-	if ws.usedDeviceIdKey != "" {
-		hasRequestDeviceId := false
-		deviceId := request.Header().Get(ws.usedDeviceIdKey)
-		if deviceId != "" {
-			hasRequestDeviceId = true
-			if !ws.Config.DeviceWithoutCookie {
-				cookie := request.GetCookie(ws.usedDeviceIdKey)
-				if cookie == nil || cookie.Value != deviceId {
-					http.SetCookie(response.Writer, &http.Cookie{Name: ws.usedDeviceIdKey, Value: deviceId, Path: "/", Expires: time.Now().AddDate(10, 0, 0), HttpOnly: true})
-				}
-			}
-		} else if !ws.Config.DeviceWithoutCookie {
-			if ck := request.GetCookie(ws.usedDeviceIdKey); ck != nil {
-				deviceId = ck.Value
-			}
-		}
-		if deviceId == "" {
-			deviceId = IDMaker.Get11Bytes900MPerSecond()
-			if !ws.Config.DeviceWithoutCookie {
-				http.SetCookie(response.Writer, &http.Cookie{
-					Name:     ws.usedDeviceIdKey,
-					Value:    deviceId,
-					Path:     "/",
-					Expires:  time.Now().AddDate(10, 0, 0),
-					HttpOnly: true,
-				})
-			}
-		}
-		request.Request.Header.Set(discover.HeaderDeviceId, deviceId)
-		if !hasRequestDeviceId {
-			response.Header().Set(ws.usedDeviceIdKey, deviceId)
-		}
-	}
+func (ws *WebServer) handleClientKeys(request *Request, response *Response) {
+	request.sessionOff = !applyIdentity(request, response, ws.Config.SessionMode, ws.usedSessionIdKey, discover.HeaderSessionId, false, ws.sessionIdMaker)
+	request.deviceOff = !applyIdentity(request, response, ws.Config.DeviceMode, ws.usedDeviceIdKey, discover.HeaderDeviceId, true, nil)
 
 	// App-Name / App-Version（客户端上报，注入内部标准头供下游微服务使用）
 	if ws.usedClientAppKey != "" {

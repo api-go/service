@@ -62,12 +62,13 @@ func (h *Header) Values(key string) []string {
 
 // Request 封装 http.Request
 type Request struct {
-	*http.Request      `js:"-"`
-	contextValues      map[string]any      `js:"-"`
-	trustProxyClientIP bool                `js:"-"`
-	clientIP           string              `js:"-"`
-	hostPolicy         *PreparedHostPolicy `js:"-"`
-	Id                 string
+	sessionOff, deviceOff bool
+	*http.Request         `js:"-"`
+	contextValues         map[string]any      `js:"-"`
+	trustProxyClientIP    bool                `js:"-"`
+	clientIP              string              `js:"-"`
+	hostPolicy            *PreparedHostPolicy `js:"-"`
+	Id                    string
 }
 
 // Cookie 简化的 JS 友好 Cookie 结构
@@ -189,11 +190,17 @@ func (r *Request) MakeUrl(path string) string {
 
 // DeviceId 获取设备 ID
 func (r *Request) DeviceId() string {
+	if r.deviceOff {
+		return ""
+	}
 	return r.Header().Get(discover.HeaderDeviceId)
 }
 
 // SessionId 获取会话 ID
 func (r *Request) SessionId() string {
+	if r.sessionOff {
+		return ""
+	}
 	return r.Header().Get(discover.HeaderSessionId)
 }
 

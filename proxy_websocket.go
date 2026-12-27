@@ -30,7 +30,7 @@ func proxyWebSocketWritePool(size int) *sync.Pool {
 }
 
 func (ws *WebServer) proxyWebSocketClient(settings WebSocketProxyConfig) *gohttp.Client {
-	base := ws.getHttpClient()
+	base := ws.getHttpClient(false)
 	client := base.Clone()
 	timeout := settings.HandshakeTimeout
 	if timeout <= 0 {
@@ -72,7 +72,7 @@ func (ws *WebServer) proxyWebSocketClient(settings WebSocketProxyConfig) *gohttp
 
 // Authentication has already run in processProxy. Each leg independently
 // negotiates HTTP/1.1 or RFC 8441 framing.
-func (ws *WebServer) proxyWebSocket(request *Request, response *Response, logger *log.Logger, app, path string) {
+func (ws *WebServer) proxyWebSocket(request *Request, response *Response, logger *log.Logger, app, path string, discoverHeaders bool) {
 	extended := request.ProtoMajor == 2 && gohttp.IsWebSocketRequest(request.Request)
 	if request.Method != http.MethodGet && !extended {
 		response.Writer.Header().Set("Allow", http.MethodGet)
@@ -93,7 +93,7 @@ func (ws *WebServer) proxyWebSocket(request *Request, response *Response, logger
 	settings := ws.Config.WebSocketProxy
 	client := ws.proxyWebSocketClient(settings)
 	headers := make(http.Header)
-	pairs := proxyRelayHeaders(request)
+	pairs := proxyRelayHeaders(request, !discoverHeaders && strings.Contains(app, "://"))
 	for i := 1; i < len(pairs); i += 2 {
 		key := http.CanonicalHeaderKey(pairs[i-1])
 		switch key {

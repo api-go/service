@@ -16,14 +16,15 @@ import (
 )
 
 type proxyType struct {
-	matcher     *regexp.Regexp
-	authLevel   int
-	fromPath    string
-	toApp       string
-	toPath      string
-	hasWildcard bool
-	prefix      string
-	toPrefix    string
+	discoverHeaders bool
+	matcher         *regexp.Regexp
+	authLevel       int
+	fromPath        string
+	toApp           string
+	toPath          string
+	hasWildcard     bool
+	prefix          string
+	toPrefix        string
 }
 
 func parseTo(to string) (app, path string) {
@@ -55,12 +56,12 @@ func parseTo(to string) (app, path string) {
 	return
 }
 
-func parseProxyRule(authLevel int, path, toApp, toPath string, to string) *proxyType {
+func parseProxyRule(authLevel int, path, toApp, toPath string, to string, discoverHeaders bool) *proxyType {
 	if to != "" {
 		toApp, toPath = parseTo(to)
 	}
 
-	p := &proxyType{authLevel: authLevel, fromPath: path, toApp: toApp, toPath: toPath}
+	p := &proxyType{discoverHeaders: discoverHeaders, authLevel: authLevel, fromPath: path, toApp: toApp, toPath: toPath}
 	if strings.ContainsRune(path, '(') {
 		matcher, err := regexp.Compile("^" + path + "$")
 		if err == nil {
@@ -79,7 +80,7 @@ func parseProxyRule(authLevel int, path, toApp, toPath string, to string) *proxy
 }
 
 func (hc *HostContext) Proxy(authLevel int, path string, to string) *HostContext {
-	p := parseProxyRule(authLevel, path, "", "", to)
+	p := parseProxyRule(authLevel, path, "", "", to, false)
 
 	hc.ws.hostPoliciesLock.Lock()
 	defer hc.ws.hostPoliciesLock.Unlock()
@@ -91,7 +92,7 @@ func (hc *HostContext) Proxy(authLevel int, path string, to string) *HostContext
 	return hc
 }
 
-func (ws *WebServer) findProxy(request *Request) (int, *string, *string, string) {
+func (ws *WebServer) findProxy(request *Request) (*proxyType, *string, *string, string) {
 	host := request.Host
 	hostOnly, port, _ := strings.Cut(host, ":")
 	hosts := []string{host}
@@ -130,19 +131,19 @@ func (ws *WebServer) findProxy(request *Request) (int, *string, *string, string)
 						toPath = strings.ReplaceAll(toPath, fmt.Sprintf("$%d", i), part)
 					}
 					toPath += queryString
-					return pi.authLevel, &toApp, &toPath, h
+					return pi, &toApp, &toPath, h
 				}
 			} else if pi.hasWildcard {
 				if strings.HasPrefix(requestPath, pi.prefix) {
 					suffix := requestPath[len(pi.prefix):]
 					toPath := pi.toPrefix + suffix + queryString
 					toApp := pi.toApp
-					return pi.authLevel, &toApp, &toPath, h
+					return pi, &toApp, &toPath, h
 				}
 			} else {
 				if pi.fromPath == requestPath {
 					toPath := pi.toPath + queryString
-					return pi.authLevel, &pi.toApp, &toPath, h
+					return pi, &pi.toApp, &toPath, h
 				}
 			}
 		}
@@ -151,11 +152,11 @@ func (ws *WebServer) findProxy(request *Request) (int, *string, *string, string)
 		}
 	}
 
-	return 0, nil, nil, ""
+	return nil, nil, nil, ""
 }
 
 func (ws *WebServer) processProxy(request *Request, response *Response, logger *log.Logger) bool {
-	authLevel, proxyToApp, proxyToPath, foundHost := ws.findProxy(request)
+	rule, proxyToApp, proxyToPath, foundHost := ws.findProxy(request)
 
 	if proxyToApp == nil || proxyToPath == nil || *proxyToApp == "" || *proxyToPath == "" {
 		return false
@@ -163,12 +164,12 @@ func (ws *WebServer) processProxy(request *Request, response *Response, logger *
 
 	if ws.Config.CompactProxyLog {
 		response.proxyLog = &proxyLogState{target: safeProxyTarget(*proxyToApp), phase: "auth", started: time.Now()}
-		if request.Body != nil {
+		if request.Body != nil && request.Body != http.NoBody {
 			request.Body = &proxyRequestBody{request.Body, response.proxyLog}
 		}
 	}
 	// 鉴权
-	pass, obj := ws.checkAuthForProxy(authLevel, request, response, logger)
+	pass, obj := ws.checkAuthForProxy(rule.authLevel, request, response, logger)
 	if !pass {
 		if !response.changed {
 			response.WriteHeader(http.StatusForbidden)
@@ -183,7 +184,7 @@ func (ws *WebServer) processProxy(request *Request, response *Response, logger *
 		logger.Info("proxy", "app", app, "path", path, "host", foundHost)
 	}
 	if gohttp.IsWebSocketRequest(request.Request) {
-		ws.proxyWebSocket(request, response, logger, app, path)
+		ws.proxyWebSocket(request, response, logger, app, path, rule.discoverHeaders)
 		return true
 	}
 
@@ -196,7 +197,24 @@ func (ws *WebServer) processProxy(request *Request, response *Response, logger *
 			}
 			response.proxyLog.phase = "connect"
 		}
-		res := ws.getHttpClient().ManualDoByRequest(request.Request, request.Method, app+path, request.Body, proxyRelayHeaders(request)...)
+		known := request.Body != nil && request.Body != http.NoBody && request.ContentLength > 0 && len(request.TransferEncoding) == 0
+		client := ws.getHttpClient(known)
+		if known {
+			// The client may be shared or injected. Only change this request's transport.
+			raw := client.GetRawClient()
+			next := raw.Transport
+			if next == nil {
+				next = http.DefaultTransport
+			}
+			raw.Transport = proxyLengthTransport{next, request.ContentLength}
+		}
+		headers := proxyRelayHeaders(request, !rule.discoverHeaders)
+		var res *gohttp.Result
+		if !rule.discoverHeaders {
+			res = client.ManualDoContext(request.Context(), request.Method, app+path, request.Body, headers...)
+		} else {
+			res = client.ManualDoByRequest(request.Request, request.Method, app+path, request.Body, headers...)
+		}
 		copyResponse(res, response, logger)
 	} else {
 		// Discover 代理
@@ -212,7 +230,7 @@ func (ws *WebServer) processProxy(request *Request, response *Response, logger *
 		caller := discover.NewCaller(request.Request, logger)
 		caller.NoBody = true
 		caller.SuppressCallLog = ws.Config.CompactProxyLog
-		res, node := caller.ManualDoWithNode(request.Method, app, "", path, request.Body, proxyRelayHeaders(request)...)
+		res, node := caller.ManualDoWithNode(request.Method, app, "", path, request.Body, proxyRelayHeaders(request, false)...)
 		if response.proxyLog != nil {
 			response.proxyLog.node = node
 		}
@@ -222,16 +240,35 @@ func (ws *WebServer) processProxy(request *Request, response *Response, logger *
 	return true
 }
 
-func (ws *WebServer) getHttpClient() *gohttp.Client {
+// net/http cannot infer the length of a streamed server body. Restore only
+// the parsed inbound length, never a value supplied in the raw header map.
+type proxyLengthTransport struct {
+	next   http.RoundTripper
+	length int64
+}
+
+func (t proxyLengthTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Response != nil || r.Body == nil || r.Body == http.NoBody {
+		return t.next.RoundTrip(r)
+	}
+	out := new(http.Request)
+	*out = *r
+	out.ContentLength = t.length
+	return t.next.RoundTrip(out)
+}
+
+func (ws *WebServer) getHttpClient(private bool) *gohttp.Client {
 	ws.proxyClientsMu.RLock()
 	client := ws.proxyHTTPClient
 	ws.proxyClientsMu.RUnlock()
-	if client != nil {
-		return client
+	if client == nil {
+		client, _ = ws.GetInject(reflect.TypeOf(&gohttp.Client{})).(*gohttp.Client)
 	}
-	// 尝试从注入对象获取
-	if obj := ws.GetInject(reflect.TypeOf(&gohttp.Client{})); obj != nil {
-		return obj.(*gohttp.Client)
+	if client != nil {
+		if private {
+			return client.Clone()
+		}
+		return client
 	}
 	timeout := time.Duration(ws.Config.RedirectTimeout) * time.Millisecond
 	if timeout <= 0 {
@@ -258,7 +295,7 @@ func (ws *WebServer) checkAuthForProxy(authLevel int, request *Request, response
 		if authLevel <= 0 {
 			return true, nil
 		}
-		session := NewSession(request.SessionId(), logger)
+		session := requestSession(request.SessionId(), logger, &ws.Config)
 		return session.GetAuthLevel() >= authLevel, session
 	}
 	return ac(authLevel, logger, &request.RequestURI, nil, request, response, nil)
@@ -325,11 +362,12 @@ func copyResponse(res *gohttp.Result, response *Response, logger *log.Logger) {
 
 // ProxyRule 定义了外部传递或 Redis 中获取的代理规则配置
 type ProxyRule struct {
-	Path      string // 匹配路径或正则，支持变量捕获如 ^/api/(.*)$
-	AuthLevel int    // 所需鉴权级别
-	To        string // 目标地址，格式为 "app/path" 或 "http://url/path" (支持后缀 /* 映射)
-	ToApp     string // [Deprecated] 目标 AppName 或完整 URL (可含 $1 变量替换)
-	ToPath    string // [Deprecated] 目标路径 (可含 $1 变量替换)
+	DiscoverHeaders bool   // Opt in to forwarding Discover metadata to trusted URL targets.
+	Path            string // 匹配路径或正则，支持变量捕获如 ^/api/(.*)$
+	AuthLevel       int    // 所需鉴权级别
+	To              string // 目标地址，格式为 "app/path" 或 "http://url/path" (支持后缀 /* 映射)
+	ToApp           string // [Deprecated] 目标 AppName 或完整 URL (可含 $1 变量替换)
+	ToPath          string // [Deprecated] 目标路径 (可含 $1 变量替换)
 }
 
 // ReplaceProxies 使用全量指针替换的方式 (Copy-on-Write) 无缝更新指定 host 的动态代理规则。
@@ -340,7 +378,7 @@ func ReplaceProxies(host string, rules []ProxyRule) {
 func (ws *WebServer) ReplaceProxies(host string, rules []ProxyRule) {
 	newProxies := make([]*proxyType, 0, len(rules))
 	for _, r := range rules {
-		newProxies = append(newProxies, parseProxyRule(r.AuthLevel, r.Path, r.ToApp, r.ToPath, r.To))
+		newProxies = append(newProxies, parseProxyRule(r.AuthLevel, r.Path, r.ToApp, r.ToPath, r.To, r.DiscoverHeaders))
 	}
 
 	ws.hostPoliciesLock.Lock()
@@ -350,21 +388,32 @@ func (ws *WebServer) ReplaceProxies(host string, rules []ProxyRule) {
 }
 
 // proxyRelayHeaders preserves ordinary HTTP headers while reconstructing trusted IP metadata.
-func proxyRelayHeaders(request *Request) []string {
+func proxyRelayHeaders(request *Request, external bool) []string {
 	sourceHeaders := request.Request.Header.Clone()
 	_ = request.ExternalAddress().RelayHeaders(sourceHeaders)
 	blocked := proxyHopHeaders(sourceHeaders)
 	blocked[":protocol"] = true
+	if external {
+		for _, name := range []string{"X-Host", "X-Scheme", "X-User-Agent", "X-Device-Id", "X-Session-Id", "X-User-Id", "X-Client-App-Name", "X-Client-App-Version", "X-From-App", "X-From-Node"} {
+			blocked[name] = true
+		}
+	}
 	for _, key := range []string{"X-Real-Ip", "X-Client-Ip", "X-Forwarded-For"} {
 		blocked[key] = true
 	}
 	headers := make([]string, 0, len(request.Request.Header)*2+6)
 	for key, values := range sourceHeaders {
+		if external && strings.HasPrefix(strings.ToLower(key), "x-discover-") {
+			continue
+		}
 		if !blocked[http.CanonicalHeaderKey(key)] {
 			for _, value := range values {
 				headers = append(headers, key, value)
 			}
 		}
+	}
+	if external {
+		return append(headers, "Host", request.ExternalAddress().Host, "X-Forwarded-For", request.ClientIp())
 	}
 	return append(headers, "Host", request.ExternalAddress().Host, "X-Real-IP", request.ClientIp(), "X-Client-IP", request.ClientIp(), "X-Forwarded-For", request.ClientIp())
 }

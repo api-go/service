@@ -62,7 +62,7 @@ func PrepareHostPolicy(policy HostPolicy) (*PreparedHostPolicy, error) {
 		if err := validateManagedPath(rule.Path); err != nil {
 			return nil, err
 		}
-		parsed := parseProxyRule(rule.AuthLevel, rule.Path, rule.ToApp, rule.ToPath, rule.To)
+		parsed := parseProxyRule(rule.AuthLevel, rule.Path, rule.ToApp, rule.ToPath, rule.To, rule.DiscoverHeaders)
 		if parsed.toApp == "" || rule.AuthLevel < 0 {
 			return nil, fmt.Errorf("invalid proxy target or auth level")
 		}

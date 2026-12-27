@@ -182,3 +182,11 @@ decode the keys and preserve their authorization levels. Duplicate tokens after
 decoding cause configuration loading to fail.
 
 Set `LOG_COLLECTOR_URL` and `LOG_COLLECTOR_TOKEN` to send compressed log archives during the service lifecycle. `LOG_COLLECTOR_APP` optionally overrides the application name.
+
+### Proxy listeners
+
+Both `service.SessionMode` and `service.DeviceMode` default to `off`. Set each to `all` to restore the previous defaults. Named services use Discover metadata. HTTP and WebSocket URL targets, including private IPs, omit internal metadata by default while retaining request tracking and standard forwarding headers. Set `ProxyRule.DiscoverHeaders` only for trusted URL targets. App-Name and App-Version are mapped only when provided.
+
+Each identity mode accepts `off` (no automatic identity), `headerOnly` (headers), `cookieOnly` (cookies), or `all` (header takes priority and synchronizes the cookie). Migrate each former SessionWithoutCookie or DeviceWithoutCookie flag set to true to headerOnly before upgrading. Injected sessions load on demand from memory or the configured SessionRedis. Default session authorization requires a session for positive auth levels. Disabled sessions cannot be saved.
+
+Business cookies, downstream identity headers and Set-Cookie values are preserved. Direct URL proxies preserve known body lengths and stream unknown-length bodies.

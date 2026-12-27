@@ -143,6 +143,9 @@ func TestSessionLogic(t *testing.T) {
 }
 
 func TestSessionInjection(t *testing.T) {
+	old := Config.SessionMode
+	t.Cleanup(func() { Config.SessionMode = old })
+	Config.SessionMode = "headerOnly"
 	SetClientKeys("", "", "sessid")
 
 	handler := func(s *Session) string {
@@ -208,6 +211,9 @@ func TestCustomAuthInjection(t *testing.T) {
 }
 
 func TestAutomaticAuthLevelCheck(t *testing.T) {
+	old := Config.SessionMode
+	t.Cleanup(func() { Config.SessionMode = old })
+	Config.SessionMode = "headerOnly"
 	SetClientKeys("", "", "sessid")
 
 	handler := func() string {
