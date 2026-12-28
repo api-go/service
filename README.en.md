@@ -1,5 +1,7 @@
 [English](README.en.md) | [简体中文](README.md)
 
+HTTP proxies targeting a service name forward only the current request’s cookies and preserve separate Set-Cookie response headers.
+
 ## ClientIP
 
 ClientIP.Mode accepts secure. An empty allowlist uses the socket peer. Only listed peers may supply client IP headers. The default retains Request-ID relay.

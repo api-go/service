@@ -1,5 +1,11 @@
 # Service Module Test Report
 
+## v1.5.65 发布验证（2026-12-28）
+
+- TestProxyDiscoverCookieIsolation 通过实际注册节点交替发送带 Cookie 和匿名请求，检查多条 Set-Cookie。专项竞态检测通过。使用正式依赖 Discover v1.5.28 和 HTTP v1.5.20。
+- GOWORK=off 下全量测试和基准通过。Apple M3 Max 上 BenchmarkProxyProtocolHTTP 复用连接、关闭 PROXY 协议时为 36277 ns/op。
+- 使用 GOWORK=off go doc -all 与导出源码核对 API。
+
 ## v1.5.64 发布验证（2026-12-27）
 
 GOWORK=off 下全量测试、基准、代理及身份专项竞态检查通过。getExports 未安装，使用 go doc 与导出源码交叉核对 ServiceConfig、ProxyRule 和 Session。

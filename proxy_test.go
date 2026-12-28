@@ -1,6 +1,8 @@
 package service_test
 
 import (
+	"context"
+	"github.com/api-go/discover"
 	"github.com/api-go/service"
 	"net/http"
 	"net/http/httptest"
@@ -61,5 +63,42 @@ func TestProxyDirect(t *testing.T) {
 	}
 	if w.Body.String() != "backend content" {
 		t.Errorf("Expected 'backend content', got '%s'", w.Body.String())
+	}
+}
+
+func TestProxyDiscoverCookieIsolation(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("Set-Cookie", "sid=alice; Path=/; HttpOnly")
+		w.Header().Add("Set-Cookie", "theme=light; Path=/")
+		w.Write([]byte("cookie=" + r.Header.Get("Cookie")))
+	}))
+	defer backend.Close()
+	const app = "service-cookie-upstream"
+	addr := backend.Listener.Addr().String()
+	ws := service.NewWebServer()
+	ws.Config.Listen = "127.0.0.1:0,h2c"
+	ws.Config.Register = "redis://127.0.0.1:6379/15"
+	ws.Config.App = "service-cookie-ingress-test"
+	if err := ws.Start(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Stop(context.Background())
+	discover.AddExternalApp(app, "1")
+	registerDiscoverFixture(t, ws.Config.Register, app, addr)
+	ws.Host("*").Proxy(0, "/proxy", app+"/")
+	handler := ws.Handler()
+	for _, cookie := range []string{"sid=alice", "", "sid=bob", ""} {
+		req := httptest.NewRequest(http.MethodGet, "/proxy", nil)
+		if cookie != "" {
+			req.Header.Set("Cookie", cookie)
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, req)
+		if response.Code != http.StatusOK || response.Body.String() != "cookie="+cookie {
+			t.Fatalf("cookie %q: status %d, body %q", cookie, response.Code, response.Body.String())
+		}
+		if got := response.Header().Values("Set-Cookie"); len(got) != 2 || got[0] != "sid=alice; Path=/; HttpOnly" || got[1] != "theme=light; Path=/" {
+			t.Fatalf("Set-Cookie: %q", got)
+		}
 	}
 }

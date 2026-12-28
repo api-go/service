@@ -1,5 +1,7 @@
 # go/service (核心微服务框架)
 
+按应用名代理 HTTP 请求时只转发当前请求的 Cookie，不沿用之前的响应 Cookie。多条 Set-Cookie 仍分别返回。
+
 ## ClientIP
 
 ClientIP.Mode 可设为 secure。空白名单只用 TCP 对端，配置白名单后仅信任匹配的对端。默认模式继续按 Request-ID 续传。

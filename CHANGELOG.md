@@ -1,3 +1,7 @@
+## [v1.5.65] - 2026-12-28
+
+按应用名代理 HTTP 请求时只转发当前请求的 Cookie，不沿用之前的响应 Cookie。多条 Set-Cookie 仍分别返回。
+
 ## [v1.5.64] - 2026-12-27
 
 **不兼容变更：自动会话和设备标识默认关闭。** 依赖自动会话、身份 Cookie 或默认 Session 鉴权的应用需在升级前显式配置对应模式。恢复旧默认行为请在 service 下设置 SessionMode 和 DeviceMode 为 all。仅调用 SetClientKeys 或配置 SessionRedis 不会开启自动身份管理。显式 NewSession 和独立业务 Cookie 不受影响。
