@@ -1,5 +1,10 @@
 # Service Module Test Report
 
+## v1.5.66 发布验证（2026-12-29）
+
+- 通过 Service 注册恢复、调用授权更新和撤销专项竞态测试。BenchmarkRouting 为 190.4 ns/op。使用 Discover v1.5.30 和 Log v1.5.25。
+- GOWORK=off 下默认测试、基准与 go vet 通过。可选环境用例按默认条件跳过。getExports 不可用，使用 go doc -all 与导出源码核对 API。
+
 ## v1.5.65 发布验证（2026-12-28）
 
 - TestProxyDiscoverCookieIsolation 通过实际注册节点交替发送带 Cookie 和匿名请求，检查多条 Set-Cookie。专项竞态检测通过。使用正式依赖 Discover v1.5.28 和 HTTP v1.5.20。

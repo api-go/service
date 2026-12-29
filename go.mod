@@ -6,13 +6,13 @@ require (
 	github.com/api-go/cast v1.5.9
 	github.com/api-go/config v1.5.10
 	github.com/api-go/crypto v1.5.11
-	github.com/api-go/discover v1.5.28
+	github.com/api-go/discover v1.5.30
 	github.com/api-go/encoding v1.5.9
 	github.com/api-go/file v1.5.11
 	github.com/api-go/http v1.5.20
 	github.com/api-go/id v1.5.10
 	github.com/api-go/jsmod v1.5.6
-	github.com/api-go/log v1.5.23
+	github.com/api-go/log v1.5.25
 	github.com/api-go/rand v1.5.5
 	github.com/api-go/redis v1.5.26
 	github.com/api-go/safe v1.5.6

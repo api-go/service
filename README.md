@@ -398,3 +398,11 @@ SessionMode 和 DeviceMode 分别控制本机的会话和设备标识，支持 S
 旧配置 SessionWithoutCookie 或 DeviceWithoutCookie 为 true 时，升级前将对应模式改为 headerOnly。默认鉴权仅在权限级别大于零时读取会话，业务使用注入的 Session 时按需加载。显式调用 NewSession 立即加载。默认使用进程内存，SessionRedis 可指定 Redis。关闭会话时默认会话鉴权拒绝访问，注入对象无法保存。
 
 App-Name 和 App-Version 按需映射。服务名通过 Discover 传递治理信息。HTTP 和 WebSocket 的 URL 代理默认过滤内部治理头，包括内网地址。仅对可信目标设置 ProxyRule.DiscoverHeaders 为 true。保留请求 ID、标准代理头和业务头。身份模式不删除业务 Cookie、下游 Set-Cookie 或下游身份响应头。直接 URL 代理保留已知请求长度，未知长度正文按流转发。
+
+### 调用关系热更新
+
+在已启动 Discover 的实例上，ws.UpdateCalls(next) 校验并替换该实例管理的出站配置；省略的原目标将被撤销。ws.UpdateAccessTokenCallers(next) 依据当前应用名和已配置的服务根凭证重建入站授权表，保留独立的静态 AccessTokens。参数均为完整快照。配置无效时保留旧权限。新授权先更新接收方，撤销也先在接收方生效。两端更新相互独立，运行期更新需要控制面另行持久化；已经建立的长连接不自动断开。进程内使用一个 Discover 注册身份。
+
+Gateway 本机进程模式可通过 GATEWAY_CALLS_SOCKET=1 开启私有工作目录中的 Unix 套接字。仅在 Discover 启动时监听，限同一受信任系统账号。PushLocalCalls 下发完整托管调用集，空映射显式撤销，拒绝明文和根密钥。托管目标由 Gateway 独占，其他目标保留。不要在互不信任的进程间共用系统账号。
+
+ListenTCP(addr) 默认直接监听。macOS 启用 cgo 时可用 SERVICE_LAUNCHD 指定逗号分隔的 地址=名称 映射，指定套接字获取失败时启动报错。EncodeManagedCalls(app, tokens) 序列化调用凭证快照，传入已加密的调用凭证，调用方负责保护传输通道。PushLocalCalls(ctx, socket, app, tokens) 通过私有 Unix 套接字发送快照。

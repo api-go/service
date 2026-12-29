@@ -8,6 +8,7 @@ import (
 	"github.com/api-go/service"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
 	"testing"
 	"time"
@@ -29,6 +30,13 @@ func TestServiceDiscoveryDoesNotBlockStartup(t *testing.T) {
 	defer func() { discover.Stop(); discover.Config = original }()
 	app := fmt.Sprintf("go-discover-service-recovery-%d", time.Now().UnixNano())
 	registry := fmt.Sprintf("redis://127.0.0.1:%d/0", port)
+	dir, err := os.MkdirTemp("/tmp", "service-calls-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	t.Chdir(dir)
+	t.Setenv("GATEWAY_CALLS_SOCKET", "1")
 	ws := service.NewWebServer()
 	ws.Config.Listen = "127.0.0.1:0,http"
 	ws.Config.App = app
@@ -66,6 +74,7 @@ func TestServiceDiscoveryDoesNotBlockStartup(t *testing.T) {
 		case <-tick.C:
 		}
 	}
+	checkLiveCalls(t, ws, registry)
 	// First-start registration failed, but Service still owns and stops the workers.
 	if err := ws.Stop(context.Background()); err != nil {
 		t.Fatal(err)

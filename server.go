@@ -59,6 +59,7 @@ type WebServer struct {
 	listenConfigs         []listenConfig
 	useDiscover           bool
 	discoverStarted       bool
+	callSocket            *http.Server
 	logger                *log.Logger
 	lifecycleMu           sync.Mutex
 	lifecycleCtx          context.Context
@@ -419,23 +420,9 @@ func (ws *WebServer) Start(ctx context.Context, logger *log.Logger) error {
 	if err != nil {
 		return err
 	}
-	calls := make(map[string]string, len(ws.Config.Calls))
-	for name, call := range ws.Config.Calls {
-		aes, _ := currentServiceAES()
-		wire, versioned, err := credential.OpenCaller(aes, call.Token)
-		if err != nil {
-			return fmt.Errorf("service call %q: %w", name, err)
-		}
-		if !versioned {
-			wire = decodeConfigSecret([]byte(call.Token))
-		}
-		if credential.IsRootPayload(wire) {
-			safe.ZeroMemory(wire)
-			return fmt.Errorf("service call %q: service root cannot be used as a caller token", name)
-		}
-		call.Token = string(wire)
-		safe.ZeroMemory(wire)
-		calls[name] = makeDiscoverCallConfig(call, ws.Config.RedirectTimeout)
+	calls, err := compileCalls(ws.Config)
+	if err != nil {
+		return err
 	}
 	if !ws.proxyProtocol && ws.Config.ClientIP.Mode != "" {
 		if err := ws.SetClientIPPolicy(ws.Config.ClientIP); err != nil {
@@ -536,6 +523,14 @@ func (ws *WebServer) Start(ctx context.Context, logger *log.Logger) error {
 			discover.SetLogger(logger)
 			ws.discoverStarted = discover.Start(discoverAddr)
 			if ws.discoverStarted {
+				if err := ws.startCallSocket(appName); err != nil {
+					discover.Stop()
+					ws.discoverStarted = false
+					for _, l := range ws.listeners {
+						l.Close()
+					}
+					return err
+				}
 				// Start confirms worker ownership; registration readiness is asynchronous.
 				logger.Info("discover recovery started", "app", appName, "addr", discoverAddr)
 			}
@@ -620,7 +615,7 @@ func (ws *WebServer) createListeners(configs []listenConfig) ([]net.Listener, []
 	}
 	var tlsConf *tls.Config
 	for _, config := range configs {
-		listener, err := net.Listen("tcp", config.addr)
+		listener, err := ListenTCP(config.addr)
 		if err != nil {
 			closeCreated()
 			return nil, nil, nil, fmt.Errorf("failed to listen on %s: %w", config.addr, err)
@@ -819,7 +814,13 @@ func (ws *WebServer) Stop(ctx context.Context) error {
 	ws.running = false
 	ws.assetGraph.stop()
 	if ws.lifecycleCancel != nil {
-		ws.lifecycleCancel()
+		// A supervisor keeps the listening sockets open while the new
+		// process starts. Drain accepted HTTP requests before cancellation.
+		if os.Getenv("SERVICE_LAUNCHD") != "" {
+			defer ws.lifecycleCancel()
+		} else {
+			ws.lifecycleCancel()
+		}
 		ws.lifecycleCancel = nil
 		ws.lifecycleCtx = nil
 	}
@@ -833,6 +834,10 @@ func (ws *WebServer) Stop(ctx context.Context) error {
 	ws.shutdownHooks = nil
 	ws.shutdownHooksLock.Unlock()
 
+	if ws.callSocket != nil {
+		ws.callSocket.Close()
+		ws.callSocket = nil
+	}
 	if ws.discoverStarted {
 		discover.Stop()
 		ws.discoverStarted = false
@@ -896,6 +901,10 @@ func (ws *WebServer) Reload() error {
 	if err != nil {
 		return err
 	}
+	nextCalls, err := compileCalls(nextConfig)
+	if err != nil {
+		return err
+	}
 	var nextClientIP *compiledClientIPPolicy
 	if !ws.proxyProtocol && nextConfig.ClientIP.Mode != "" {
 		var err error
@@ -939,6 +948,11 @@ func (ws *WebServer) Reload() error {
 		ws.tlsCertificates, ws.tlsFallback = previousCertificates, previousFallback
 		ws.tlsMu.Unlock()
 		return err
+	}
+	if ws.discoverStarted {
+		if err := replaceCalls(previousConfig.Calls, nextCalls); err != nil {
+			return err
+		}
 	}
 	if nextExternalAddress != nil {
 		ws.externalAddressPolicy.Store(nextExternalAddress)
@@ -1006,5 +1020,89 @@ func validateIdentityModes(cfg *ServiceConfig) error {
 			return fmt.Errorf("invalid service.%s %q: expected off, headerOnly, cookieOnly or all", name, mode)
 		}
 	}
+	return nil
+}
+
+func compileCalls(cfg ServiceConfig) (map[string]string, error) {
+	calls := make(map[string]string, len(cfg.Calls))
+	for name, call := range cfg.Calls {
+		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\r\n\x00") {
+			return nil, fmt.Errorf("invalid call name")
+		}
+		aes, _ := currentServiceAES()
+		wire, versioned, err := credential.OpenCaller(aes, call.Token)
+		if err != nil {
+			return nil, fmt.Errorf("service call %q: %w", name, err)
+		}
+		if !versioned {
+			wire = decodeConfigSecret([]byte(call.Token))
+		}
+		if strings.ContainsAny(string(wire), "\r\n\x00") {
+			safe.ZeroMemory(wire)
+			return nil, fmt.Errorf("invalid call token")
+		}
+		if credential.IsRootPayload(wire) {
+			safe.ZeroMemory(wire)
+			return nil, fmt.Errorf("service call %q: service root cannot be used as a caller token", name)
+		}
+		call.Token = string(wire)
+		safe.ZeroMemory(wire)
+		calls[name] = makeDiscoverCallConfig(call, cfg.RedirectTimeout)
+	}
+
+	return calls, nil
+}
+func replaceCalls(previous map[string]CallConfig, next map[string]string) error {
+	var removed []string
+	for name := range previous {
+		if _, ok := next[name]; !ok {
+			removed = append(removed, name)
+		}
+	}
+	return discover.UpdateCalls(next, removed)
+}
+
+// UpdateCalls replaces this server's managed outbound grants in memory.
+// The caller must persist desired configuration separately for process restarts.
+func (ws *WebServer) UpdateCalls(next map[string]CallConfig) error {
+	ws.lifecycleMu.Lock()
+	defer ws.lifecycleMu.Unlock()
+	return ws.updateCallsLocked(next)
+}
+func (ws *WebServer) updateCallsLocked(next map[string]CallConfig) error {
+	if !ws.discoverStarted {
+		return fmt.Errorf("Discover is not running")
+	}
+	cfg := ws.Config
+	cfg.Calls = maps.Clone(next)
+	calls, err := compileCalls(cfg)
+	if err != nil {
+		return err
+	}
+	if err = replaceCalls(ws.Config.Calls, calls); err != nil {
+		return err
+	}
+	ws.Config.Calls = cfg.Calls
+	return nil
+}
+
+// UpdateAccessTokenCallers validates a complete inbound grant set before swapping it.
+// Static AccessTokens remain independent of managed grants.
+func (ws *WebServer) UpdateAccessTokenCallers(next map[string]int) error {
+	ws.lifecycleMu.Lock()
+	defer ws.lifecycleMu.Unlock()
+	cfg := ws.Config
+	cfg.AccessTokenCallers = maps.Clone(next)
+	for name, level := range cfg.AccessTokenCallers {
+		if strings.TrimSpace(name) == "" || level <= 0 {
+			return fmt.Errorf("invalid caller grant")
+		}
+	}
+	tokens, err := compileAccessTokens(cfg)
+	if err != nil {
+		return err
+	}
+	ws.Config.AccessTokenCallers = cfg.AccessTokenCallers
+	ws.accessTokens.Store(tokens)
 	return nil
 }
