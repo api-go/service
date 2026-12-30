@@ -1,3 +1,7 @@
+## v1.5.67
+
+- GOWORK=off 下 go mod verify、go test -v ./... 和 go test -bench=. ./... 通过。基准输出 7 项。导出工具不可用，使用 go doc -all 与导出源码交叉核对。
+
 # Service Module Test Report
 
 ## v1.5.66 发布验证（2026-12-29）

@@ -198,3 +198,7 @@ Business cookies, downstream identity headers and Set-Cookie values are preserve
 On a server running Discover, ws.UpdateCalls(next) replaces managed outbound targets. ws.UpdateAccessTokenCallers(next) rebuilds inbound grants using the configured service root and preserves static AccessTokens. Both expect complete snapshots. Invalid updates retain the previous settings. Apply receiver changes first and persist desired configuration separately. Established connections are not forcibly disconnected.
 
 ListenTCP(addr) binds a TCP listener by default. With cgo on macOS, SERVICE_LAUNCHD accepts comma-separated address=name mappings. Failure to activate an assigned socket stops startup. EncodeManagedCalls(app, tokens) serializes already encrypted caller envelopes for a private management channel. PushLocalCalls(ctx, socket, app, tokens) sends the complete managed set over a private Unix socket. Enable the local receiver with GATEWAY_CALLS_SOCKET=1 in a private working directory. An empty map clears managed grants.
+
+## v1.5.67
+
+Uses log v1.5.26 with a shared queue and ordered writes per file.
