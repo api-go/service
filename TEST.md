@@ -1,3 +1,8 @@
+## v1.5.68（2026-12-31）
+
+- GOWORK=off 下使用正式依赖，go mod verify、go test -count=1 -v ./... 和 go test -bench=. ./... 通过。7 项基准测试中 BenchmarkRouting 为 183.3 ns/op。
+- getExports 不可用，使用 go doc -all 与导出源码交叉核对，公开接口未变。
+
 ## v1.5.67
 
 - GOWORK=off 下 go mod verify、go test -v ./... 和 go test -bench=. ./... 通过。基准输出 7 项。导出工具不可用，使用 go doc -all 与导出源码交叉核对。

@@ -202,3 +202,7 @@ ListenTCP(addr) binds a TCP listener by default. With cgo on macOS, SERVICE_LAUN
 ## v1.5.67
 
 Uses log v1.5.26 with a shared queue and ordered writes per file.
+
+## v1.5.68
+
+Uses log v1.5.27 and the separate log/collector v1.5.27 module. Existing log collection settings remain valid. The indirect shell dependency has been removed.

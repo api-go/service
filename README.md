@@ -410,3 +410,7 @@ ListenTCP(addr) 默认直接监听。macOS 启用 cgo 时可用 SERVICE_LAUNCHD 
 ## v1.5.67
 
 更新日志组件至 v1.5.26，按文件保序并共享写入队列。
+
+## v1.5.68
+
+升级 log 至 v1.5.27，显式依赖独立的 log/collector v1.5.27，移除 shell 间接依赖。现有日志采集配置保持有效。
