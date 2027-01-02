@@ -143,3 +143,46 @@ func BenchmarkProxyProtocolHTTP(b *testing.B) {
 		}
 	}
 }
+
+func TestTCPMuxTrustedProxyMetadata(t *testing.T) {
+	const addr = "127.0.0.1:0"
+	ws := service.NewWebServer()
+	if err := ws.EnableProxyProtocol(service.ClientIPPolicy{Mode: "secure", TrustedProxies: []string{"127.0.0.1"}}, gohttp.ExternalAddressPolicy{}); err != nil {
+		t.Fatal(err)
+	}
+	ws.Config.Listen = addr + ",http"
+	ws.SetRequestGate(func(r *service.Request, w *service.Response) bool { w.WriteString(r.ClientIp()); return true })
+	ws.SetTCPMux(addr, service.TCPMux{Handlers: map[byte]func(context.Context, net.Conn){
+		5: func(_ context.Context, c net.Conn) { io.CopyN(c, c, 3) },
+	}})
+	if err := ws.Start(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Stop(context.Background())
+	for _, tc := range []struct{ header, want string }{
+		{"PROXY TCP4 192.0.2.8 192.0.2.1 1234 80\r\n", "192.0.2.8"},
+		{"PROXY TCP6 2001:db8::8 2001:db8::1 1234 80\r\n", "2001:db8::8"},
+	} {
+		c := muxDial(t, ws.Addr)
+		if _, err := io.WriteString(c, tc.header+"GET / HTTP/1.1\r\nHost: example.test\r\nX-Real-IP: 192.0.2.7\r\nConnection: close\r\n\r\n"); err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil || string(body) != tc.want {
+			t.Fatalf("got %s, %v, want %s", body, err, tc.want)
+		}
+		raw := muxDial(t, ws.Addr)
+		if _, err = io.WriteString(raw, tc.header+"\x05ok"); err != nil {
+			t.Fatal(err)
+		}
+		var out [3]byte
+		if _, err = io.ReadFull(raw, out[:]); err != nil || string(out[:]) != "\x05ok" {
+			t.Fatal("raw payload", err)
+		}
+	}
+}

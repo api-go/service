@@ -138,7 +138,16 @@ func (ws *WebServer) SetRequestGate(gate RequestGate) {
 	ws.requestGate.Store(&requestGateEntry{gate: gate})
 }
 
-type requestGateEntry struct{ gate RequestGate }
+// SetProxyRequestGate installs the ingress gate and preserves the HTTP target
+// scheme on TLS HTTP/2 listeners. Call before Start on explicit proxies only.
+func (ws *WebServer) SetProxyRequestGate(gate RequestGate) {
+	ws.requestGate.Store(&requestGateEntry{gate: gate, proxy: gate != nil})
+}
+
+type requestGateEntry struct {
+	gate  RequestGate
+	proxy bool
+}
 
 // RelayClientIP replaces untrusted ingress IP headers with the resolved address.
 // Call at the external gateway boundary before forwarding to internal services.

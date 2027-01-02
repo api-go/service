@@ -1,5 +1,9 @@
 # go/service (核心微服务框架)
 
+显式代理在启动前调用 `WebServer.SetProxyRequestGate`，保留 TLS 上 HTTP/2 请求的明文 HTTP 目标地址。CONNECT 保留原始目标，普通 HTTPS 继续按反向规则处理。`service.RelayWriter` 记录最终响应状态，不采样代理正文。
+
+托管反向代理支持 `应用名:端口名`。`HostPolicy.CompileProxyMatch` 仅为设置了 `ProxyRule.Match` 的规则预编译条件。命中路径后才计算条件，返回 false 时继续匹配，错误返回 403。保留 `Path`、`To` 和旧的 `ToApp`、`ToPath` 写法。附加条件使用 `ProxyMatch.Conditions`、`Script` 和 `TimeoutMS`，需要通过 `PrepareHostPolicy` 和应用自己的条件编译器生成 `ProxyPredicate`。`ReplaceProxies` 只接收不带 `Match` 的全量规则。
+
 按应用名代理 HTTP 请求时只转发当前请求的 Cookie，不沿用之前的响应 Cookie。多条 Set-Cookie 仍分别返回。
 
 ## ClientIP
@@ -414,3 +418,24 @@ ListenTCP(addr) 默认直接监听。macOS 启用 cgo 时可用 SERVICE_LAUNCHD 
 ## v1.5.68
 
 升级 log 至 v1.5.27，显式依赖独立的 log/collector v1.5.27，移除 shell 间接依赖。现有日志采集配置保持有效。
+
+## 原始 TCP / UDP 监听（v1.5.69）
+
+`service.Listen` 支持 `:80|:1080,tcp|:1080,udp`。每项仅指定本机地址和协议。省略协议时使用 HTTP。IPv6 地址用方括号。启动前通过 `WebServer.SetTransportHandler` 注册实现 `ServeTCP(context.Context, net.Listener)` 和 `ServeUDP(context.Context, net.PacketConn)` 的处理器。未注册时原始监听启动失败，未知协议报错。处理器负责接收循环，监听移除时 Service 取消上下文并关闭套接字。
+
+`TransportBindings()` 返回原始监听的实际绑定地址快照。混合配置以首个 Web 监听作为主地址。纯四层实例可订阅 Discover，不会将 TCP 或 UDP 端口注册为 HTTP 主地址。Web 中间件、TLS 终止和 HTTP ACL 不作用于原始监听。
+
+### 可选的 TCP 混合端口
+
+同一端口上的协议都由客户端首先发数据、首字节可区分且有相同的网络访问边界时，可共用一个监听和 Discover 默认地址。用已有的 HTTP 或 h2c 监听地址在启动前注册二进制处理器。
+
+```go
+ws.Config.Listen = ":8080,http"
+ws.SetTCPMux(":8080", service.TCPMux{
+    Handlers: map[byte]func(context.Context, net.Conn){0x05: serveBinary},
+})
+```
+
+处理器收到完整字节流，返回时连接关闭。未匹配的连接照常进入 HTTP。二进制处理器需要自行完成协议验证与授权，不经过 HTTP 中间件。服务可用 `TCPMux.Wrap(ctx, listener)` 适配已有的监听器。如只接收已登记的协议，直接使用 `TCPMux.Serve(ctx, listener)`。它在未匹配或关闭识别时断开连接，退出前等待处理器结束。默认首字节超时 8 秒，最多 128 个等候连接和 512 个二进制会话。取消上下文或关闭监听会关闭待识别和已分流的二进制连接，已交给 HTTP 的连接由 HTTP 服务负责。
+
+没有注册时不探测。允许动态配置的服务可以通过并发安全的 `Enabled` 回调跳过探测。此功能不会在 HTTPS 或 HTTP/2 TLS 监听上开启明文协议。UDP 使用独立的 `udp` 监听。不同访问权限、服务端先发数据或无法按首字节区分的协议，建议用独立监听和 Discover 命名端口。

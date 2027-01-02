@@ -42,6 +42,7 @@ type assetPatternState struct {
 }
 
 type WebServer struct {
+	transport             transportState
 	accessTokens          atomic.Pointer[map[[32]byte]int]
 	externalAddressPolicy atomic.Pointer[gohttp.ExternalAddressResolver]
 	proxyProtocol         bool
@@ -506,7 +507,12 @@ func (ws *WebServer) Start(ctx context.Context, logger *log.Logger) error {
 	if ws.useDiscover {
 		_, port, _ := net.SplitHostPort(ws.Addr)
 		ip := GetServerIp()
-		discoverAddr := fmt.Sprintf("%s:%s", ip, port)
+		discoverAddr := net.JoinHostPort(ip, port)
+		// A raw-only service can subscribe to Discover but has no HTTP
+		// primary address to advertise.
+		if ws.server == nil {
+			discoverAddr = ""
+		}
 
 		weight := ws.Config.Weight
 		if weight <= 0 {
@@ -543,6 +549,9 @@ func (ws *WebServer) Start(ctx context.Context, logger *log.Logger) error {
 	for index, server := range ws.servers {
 		listener := ws.listeners[index]
 		config := configs[index]
+		if ws.startTransport(listener) {
+			continue
+		}
 		logger.Info("starting listener", "addr", ws.Addrs[index], "proto", config.protocol)
 		go func() {
 			if serveErr := server.Serve(listener); serveErr != nil && serveErr != http.ErrServerClosed {
@@ -563,34 +572,6 @@ func (ws *WebServer) Start(ctx context.Context, logger *log.Logger) error {
 	return nil
 }
 
-func parseListenConfigs(value string) ([]listenConfig, error) {
-	parts := strings.Split(value, "|")
-	configs := make([]listenConfig, 0, len(parts))
-	for _, part := range parts {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		addr, options, _ := strings.Cut(part, ",")
-		addr = strings.TrimSpace(addr)
-		if !strings.Contains(addr, ":") {
-			addr = ":" + addr
-		}
-		protocol := "http"
-		for _, option := range strings.Split(options, ",") {
-			switch option = strings.ToLower(strings.TrimSpace(option)); option {
-			case "http", "https", "h2", "h2c":
-				protocol = option
-			}
-		}
-		configs = append(configs, listenConfig{addr: addr, protocol: protocol})
-	}
-	if len(configs) == 0 {
-		return nil, fmt.Errorf("service listen config is empty")
-	}
-	return configs, nil
-}
-
 func (ws *WebServer) openListeners(configs []listenConfig) error {
 	ws.closeListeners()
 	listeners, servers, addrs, err := ws.createListeners(configs)
@@ -601,6 +582,7 @@ func (ws *WebServer) openListeners(configs []listenConfig) error {
 	ws.servers = servers
 	ws.Addrs = addrs
 	ws.listenConfigs = append([]listenConfig(nil), configs...)
+	ws.updateBindings()
 	return nil
 }
 
@@ -615,6 +597,17 @@ func (ws *WebServer) createListeners(configs []listenConfig) ([]net.Listener, []
 	}
 	var tlsConf *tls.Config
 	for _, config := range configs {
+		if config.protocol == "tcp" || config.protocol == "udp" {
+			raw, e := ws.openTransport(config)
+			if e != nil {
+				closeCreated()
+				return nil, nil, nil, e
+			}
+			listeners = append(listeners, raw)
+			servers = append(servers, nil)
+			addrs = append(addrs, raw.Addr().String())
+			continue
+		}
 		listener, err := ListenTCP(config.addr)
 		if err != nil {
 			closeCreated()
@@ -634,6 +627,9 @@ func (ws *WebServer) createListeners(configs []listenConfig) ([]net.Listener, []
 			}
 			listener = tls.NewListener(listener, tlsConf)
 		}
+		if mux, ok := ws.transport.muxes[config.addr]; ok && (config.protocol == "http" || config.protocol == "h2c") {
+			listener = mux.Wrap(ws.lifecycleCtx, listener)
+		}
 		var handler http.Handler = &RouteHandler{ws: ws}
 		if config.protocol == "h2c" {
 			handler = h2c.NewHandler(handler, &http2.Server{})
@@ -641,6 +637,13 @@ func (ws *WebServer) createListeners(configs []listenConfig) ([]net.Listener, []
 		server := &http.Server{Handler: handler, ReadTimeout: time.Duration(ws.Config.ReadTimeout) * time.Millisecond, ReadHeaderTimeout: time.Duration(ws.Config.ReadHeaderTimeout) * time.Millisecond, WriteTimeout: time.Duration(ws.Config.WriteTimeout) * time.Millisecond, IdleTimeout: time.Duration(ws.Config.IdleTimeout) * time.Millisecond, MaxHeaderBytes: ws.Config.MaxHeaderBytes}
 		if ws.proxyProtocol {
 			server.ConnContext = proxyContext
+		}
+		if gate := ws.requestGate.Load(); gate != nil && gate.proxy && (config.protocol == "https" || config.protocol == "h2") {
+			if err := configureProxyHTTP2(server); err != nil {
+				listener.Close()
+				closeCreated()
+				return nil, nil, nil, err
+			}
 		}
 		if ws.lifecycleCtx != nil {
 			lifecycleCtx := ws.lifecycleCtx
@@ -734,6 +737,9 @@ func (ws *WebServer) reconcileListeners(configs []listenConfig) error {
 	for index, server := range newServers {
 		listener := newListeners[index]
 		config := additions[index]
+		if ws.startTransport(listener) {
+			continue
+		}
 		ws.logger.Info("starting listener", "addr", newAddrs[index], "proto", config.protocol)
 		go func() {
 			if serveErr := server.Serve(listener); serveErr != nil && serveErr != http.ErrServerClosed {
@@ -768,13 +774,18 @@ func (ws *WebServer) reconcileListeners(configs []listenConfig) error {
 	removed := make([]*http.Server, 0)
 	for index, server := range ws.servers {
 		if !retained[index] {
-			removed = append(removed, server)
+			if server == nil {
+				ws.listeners[index].Close()
+			} else {
+				removed = append(removed, server)
+			}
 		}
 	}
 	ws.listeners = nextListeners
 	ws.servers = nextServers
 	ws.Addrs = nextAddrs
 	ws.listenConfigs = append([]listenConfig(nil), configs...)
+	ws.updateBindings()
 	ws.listener, ws.server, ws.Addr, ws.serverAddr = ws.listeners[0], ws.servers[0], ws.Addrs[0], ws.Addrs[0]
 
 	if len(removed) > 0 {
@@ -803,6 +814,7 @@ func (ws *WebServer) closeListeners() {
 	ws.servers = nil
 	ws.Addrs = nil
 	ws.listenConfigs = nil
+	ws.updateBindings()
 }
 
 // Stop 停止服务，实现 starter.Service 接口
@@ -843,7 +855,11 @@ func (ws *WebServer) Stop(ctx context.Context) error {
 		ws.discoverStarted = false
 	}
 	var shutdownErrors []error
-	for _, server := range ws.servers {
+	for i, server := range ws.servers {
+		if server == nil {
+			ws.listeners[i].Close()
+			continue
+		}
 		if err := server.Shutdown(ctx); err != nil {
 			// Shutdown deliberately leaves active connections open. Once its
 			// deadline is reached, force-close them so callers can complete the

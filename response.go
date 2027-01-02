@@ -328,3 +328,27 @@ func (r *Response) DownloadFile(contentType, filename string, data any) {
 		_, _ = io.Copy(r, reader)
 	}
 }
+
+// RelayWriter passes a proxy response through without filters or body
+// sampling. It records the final status for request logs. ResponseController
+// still reaches the original writer for flushing, deadlines and hijacking.
+func RelayWriter(r *Response) http.ResponseWriter {
+	return relayWriter{r}
+}
+
+type relayWriter struct{ r *Response }
+
+func (w relayWriter) Unwrap() http.ResponseWriter { return w.r.Writer }
+func (w relayWriter) Header() http.Header         { return w.r.Writer.Header() }
+func (w relayWriter) WriteHeader(code int) {
+	if !w.r.headerWritten && (code >= 200 || code == http.StatusSwitchingProtocols) {
+		w.r.Code, w.r.changed, w.r.headerWritten = code, true, true
+	}
+	w.r.Writer.WriteHeader(code)
+}
+func (w relayWriter) Write(p []byte) (int, error) {
+	if !w.r.headerWritten {
+		w.r.Code, w.r.changed, w.r.headerWritten = http.StatusOK, true, true
+	}
+	return w.r.Writer.Write(p)
+}

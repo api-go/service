@@ -1,3 +1,12 @@
+## [v1.5.69] - 2027-01-02
+
+- 显式代理在启动前调用 `WebServer.SetProxyRequestGate`，保留 TLS 上 HTTP/2 请求的明文 HTTP 目标地址。CONNECT 保留原始目标，普通 HTTPS 继续按反向规则处理。`service.RelayWriter` 记录最终响应状态，不采样代理正文。
+
+- 升级 Discover 至 v1.5.32，托管反向代理支持 `应用名:端口名`。`HostPolicy.CompileProxyMatch` 仅为设置了 `ProxyRule.Match` 的规则预编译条件。命中路径后才计算条件，返回 false 时继续匹配，错误返回 403。
+
+- 支持在 Listen 中声明原始 TCP 和 UDP 套接字，并由独立处理器接管。
+- 新增可选的 `TCPMux.Wrap` 和 `WebServer.SetTCPMux`，允许指定 HTTP 或 h2c 监听按首字节接收额外 TCP 协议。用 `TCPMux.Serve` 单独接收注册协议。并发读取安全，首包读完即释放，限制等候和处理中的连接，关闭时取消处理器。
+
 ## [v1.5.68] - 2026-12-31
 
 - 升级 log 至 v1.5.27，显式依赖独立的 log/collector v1.5.27，移除 shell 间接依赖。现有日志采集配置保持有效。

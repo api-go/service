@@ -16,6 +16,7 @@ import (
 )
 
 type proxyType struct {
+	predicate       ProxyPredicate
 	discoverHeaders bool
 	matcher         *regexp.Regexp
 	authLevel       int
@@ -92,7 +93,7 @@ func (hc *HostContext) Proxy(authLevel int, path string, to string) *HostContext
 	return hc
 }
 
-func (ws *WebServer) findProxy(request *Request) (*proxyType, *string, *string, string) {
+func (ws *WebServer) findProxy(request *Request) (*proxyType, *string, *string, string, error) {
 	host := request.Host
 	hostOnly, port, _ := strings.Cut(host, ":")
 	hosts := []string{host}
@@ -108,55 +109,73 @@ func (ws *WebServer) findProxy(request *Request) (*proxyType, *string, *string, 
 		requestPath = requestPath[:pos]
 	}
 
-	ws.hostPoliciesLock.RLock()
-	defer ws.hostPoliciesLock.RUnlock()
-
+	if request.hostPolicy == nil {
+		ws.hostPoliciesLock.RLock()
+		defer ws.hostPoliciesLock.RUnlock()
+	}
 	for _, h := range hosts {
-		proxies, exists := ws.hostProxies[h]
+		var proxies []*proxyType
+		var exists bool
 		if request.hostPolicy != nil {
 			proxies, exists = request.hostPolicy.proxies, true
+		} else {
+			proxies, exists = ws.hostProxies[h]
 		}
 		if !exists {
 			continue
 		}
 
 		for _, pi := range proxies {
-			if pi.matcher != nil {
-				finds := pi.matcher.FindAllStringSubmatch(requestPath, 1)
-				if len(finds) > 0 {
-					toApp := pi.toApp
-					toPath := pi.toPath
-					for i, part := range finds[0] {
-						toApp = strings.ReplaceAll(toApp, fmt.Sprintf("$%d", i), part)
-						toPath = strings.ReplaceAll(toPath, fmt.Sprintf("$%d", i), part)
-					}
-					toPath += queryString
-					return pi, &toApp, &toPath, h
+			var captures []string
+			switch {
+			case pi.matcher != nil:
+				captures = pi.matcher.FindStringSubmatch(requestPath)
+				if captures == nil {
+					continue
 				}
-			} else if pi.hasWildcard {
-				if strings.HasPrefix(requestPath, pi.prefix) {
-					suffix := requestPath[len(pi.prefix):]
-					toPath := pi.toPrefix + suffix + queryString
-					toApp := pi.toApp
-					return pi, &toApp, &toPath, h
+			case pi.hasWildcard:
+				if !strings.HasPrefix(requestPath, pi.prefix) {
+					continue
 				}
-			} else {
-				if pi.fromPath == requestPath {
-					toPath := pi.toPath + queryString
-					return pi, &pi.toApp, &toPath, h
+			default:
+				if pi.fromPath != requestPath {
+					continue
 				}
 			}
+			if pi.predicate != nil {
+				ok, err := pi.predicate(request)
+				if err != nil {
+					return nil, nil, nil, "", err
+				}
+				if !ok {
+					continue
+				}
+			}
+			toApp, toPath := pi.toApp, pi.toPath
+			if pi.hasWildcard {
+				toPath = pi.toPrefix + requestPath[len(pi.prefix):]
+			}
+			for i, part := range captures {
+				toApp = strings.ReplaceAll(toApp, fmt.Sprintf("$%d", i), part)
+				toPath = strings.ReplaceAll(toPath, fmt.Sprintf("$%d", i), part)
+			}
+			toPath += queryString
+			return pi, &toApp, &toPath, h, nil
 		}
 		if request.hostPolicy != nil {
 			break
 		}
 	}
 
-	return nil, nil, nil, ""
+	return nil, nil, nil, "", nil
 }
 
 func (ws *WebServer) processProxy(request *Request, response *Response, logger *log.Logger) bool {
-	rule, proxyToApp, proxyToPath, foundHost := ws.findProxy(request)
+	rule, proxyToApp, proxyToPath, foundHost, err := ws.findProxy(request)
+	if err != nil {
+		response.WriteHeader(http.StatusForbidden)
+		return true
+	}
 
 	if proxyToApp == nil || proxyToPath == nil || *proxyToApp == "" || *proxyToPath == "" {
 		return false
@@ -362,12 +381,13 @@ func copyResponse(res *gohttp.Result, response *Response, logger *log.Logger) {
 
 // ProxyRule 定义了外部传递或 Redis 中获取的代理规则配置
 type ProxyRule struct {
-	DiscoverHeaders bool   // Opt in to forwarding Discover metadata to trusted URL targets.
-	Path            string // 匹配路径或正则，支持变量捕获如 ^/api/(.*)$
-	AuthLevel       int    // 所需鉴权级别
-	To              string // 目标地址，格式为 "app/path" 或 "http://url/path" (支持后缀 /* 映射)
-	ToApp           string // [Deprecated] 目标 AppName 或完整 URL (可含 $1 变量替换)
-	ToPath          string // [Deprecated] 目标路径 (可含 $1 变量替换)
+	Match           *ProxyMatch // Optional HostPolicy predicate compiled before publication.
+	DiscoverHeaders bool        // Opt in to forwarding Discover metadata to trusted URL targets.
+	Path            string      // 匹配路径或正则，支持变量捕获如 ^/api/(.*)$
+	AuthLevel       int         // 所需鉴权级别
+	To              string      // 目标地址，格式为 "app/path" 或 "http://url/path" (支持后缀 /* 映射)
+	ToApp           string      // [Deprecated] 目标 AppName 或完整 URL (可含 $1 变量替换)
+	ToPath          string      // [Deprecated] 目标路径 (可含 $1 变量替换)
 }
 
 // ReplaceProxies 使用全量指针替换的方式 (Copy-on-Write) 无缝更新指定 host 的动态代理规则。
@@ -378,6 +398,9 @@ func ReplaceProxies(host string, rules []ProxyRule) {
 func (ws *WebServer) ReplaceProxies(host string, rules []ProxyRule) {
 	newProxies := make([]*proxyType, 0, len(rules))
 	for _, r := range rules {
+		if r.Match != nil {
+			return
+		} // Native predicates require PrepareHostPolicy.
 		newProxies = append(newProxies, parseProxyRule(r.AuthLevel, r.Path, r.ToApp, r.ToPath, r.To, r.DiscoverHeaders))
 	}
 

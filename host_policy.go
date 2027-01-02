@@ -3,6 +3,7 @@ package service
 import (
 	"crypto/tls"
 	"fmt"
+	"github.com/api-go/discover"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -10,15 +11,29 @@ import (
 	"strings"
 )
 
+// ProxyMatch is declarative. Only the host owner can compile a predicate.
+// A false result tries the next rule and an error stops routing.
+type ProxyCondition struct {
+	AdditionalValues              []string
+	Source, Name, Operator, Value string
+}
+type ProxyMatch struct {
+	Conditions []ProxyCondition
+	Script     string
+	TimeoutMS  int
+}
+type ProxyPredicate func(*Request) (bool, error)
+
 // HostPolicy replaces all managed request policies together. Empty routes do not fall back to local routes.
 // Gate and Certificate are native Go capabilities, not configuration or JS exports.
 type HostPolicy struct {
-	Proxies     []ProxyRule
-	Rewrites    []RewriteRule
-	Statics     map[string]string
-	ForceHTTPS  bool
-	Gate        RequestGate
-	Certificate *tls.Certificate
+	CompileProxyMatch func(ProxyMatch) (ProxyPredicate, error)
+	Proxies           []ProxyRule
+	Rewrites          []RewriteRule
+	Statics           map[string]string
+	ForceHTTPS        bool
+	Gate              RequestGate
+	Certificate       *tls.Certificate
 }
 type PreparedHostPolicy struct {
 	proxies     []*proxyType
@@ -71,6 +86,24 @@ func PrepareHostPolicy(policy HostPolicy) (*PreparedHostPolicy, error) {
 			if err != nil || (target.Scheme != "http" && target.Scheme != "https") || target.Host == "" || target.User != nil {
 				return nil, fmt.Errorf("invalid HTTP proxy target")
 			}
+		}
+		if !strings.Contains(parsed.toApp, "://") && strings.Contains(parsed.toApp, ":") && !strings.Contains(parsed.toApp, "$") {
+			if _, _, ok := discover.ParseTarget(parsed.toApp); !ok {
+				return nil, fmt.Errorf("invalid named service port")
+			}
+		}
+		if rule.Match != nil {
+			if policy.CompileProxyMatch == nil {
+				return nil, fmt.Errorf("proxy predicate compiler required")
+			}
+			predicate, err := policy.CompileProxyMatch(*rule.Match)
+			if err != nil {
+				return nil, err
+			}
+			if predicate == nil {
+				return nil, fmt.Errorf("missing proxy predicate")
+			}
+			parsed.predicate = predicate
 		}
 		prepared.proxies = append(prepared.proxies, parsed)
 	}

@@ -1,5 +1,9 @@
 [English](README.en.md) | [简体中文](README.md)
 
+Explicit proxies can call `WebServer.SetProxyRequestGate` before startup to retain HTTP destinations over TLS HTTP/2. CONNECT preserves its authority and ordinary HTTPS requests keep their origin paths. `service.RelayWriter` records the final status without sampling proxy bodies.
+
+Managed reverse proxies accept `app:port`. `HostPolicy.CompileProxyMatch` compiles optional `ProxyRule.Match` predicates once. A predicate runs after path matching. False tries the next rule and an error returns 403. Keep using `Path` and `To` or the legacy `ToApp` and `ToPath` fields. For `ProxyMatch.Conditions`, `Script` or `TimeoutMS`, use `PrepareHostPolicy` with a compiler that returns a `ProxyPredicate`. `ReplaceProxies` accepts only a complete rule set with no `Match`.
+
 HTTP proxies targeting a service name forward only the current request’s cookies and preserve separate Set-Cookie response headers.
 
 ## ClientIP
@@ -206,3 +210,22 @@ Uses log v1.5.26 with a shared queue and ordered writes per file.
 ## v1.5.68
 
 Uses log v1.5.27 and the separate log/collector v1.5.27 module. Existing log collection settings remain valid. The indirect shell dependency has been removed.
+
+## Raw TCP and UDP listeners (v1.5.69)
+
+Set `service.Listen` to a local binding list such as `:80|:1080,tcp|:1080,udp`. An omitted protocol selects HTTP. Register a handler with `WebServer.SetTransportHandler` before startup. Its `ServeTCP(context.Context, net.Listener)` and `ServeUDP(context.Context, net.PacketConn)` methods own their respective read loops. Service cancels the context and closes removed sockets. Unknown protocols and missing raw handlers fail startup. Inspect active bindings via `TransportBindings()`. The first web listener remains primary. Raw-only services can subscribe to Discover without advertising an HTTP endpoint. HTTP policies and TLS termination do not apply to raw sockets.
+
+### Optional TCP multiplexing
+
+Client-first protocols with distinct first bytes and the same network access boundary can share one HTTP or h2c binding and one default Discover address. Register handlers before startup.
+
+```go
+ws.Config.Listen = ":8080,http"
+ws.SetTCPMux(":8080", service.TCPMux{
+    Handlers: map[byte]func(context.Context, net.Conn){0x05: serveBinary},
+})
+```
+
+The binary handler receives the full stream and returns to close it. It must enforce its own protocol validation and authorization outside HTTP middleware. Unmatched streams go to HTTP. Use `TCPMux.Serve(ctx, listener)` for registered protocols only. It closes unmatched or disabled streams and waits for handlers on shutdown. For an existing HTTP listener use `TCPMux.Wrap(ctx, listener)`. Defaults allow 8 seconds for the first byte, 128 connections awaiting dispatch and 512 active binary sessions. Cancellation closes pending and binary connections. HTTP retains ownership of streams already passed to it.
+
+Unconfigured listeners do no inspection. A concurrency-safe `Enabled` callback may disable inspection dynamically. HTTPS and HTTP/2 over TLS never opt into other plaintext protocols. Use a separate UDP binding for datagrams and named ports for different trust boundaries, server-first protocols or ambiguous prefixes.

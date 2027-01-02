@@ -388,3 +388,19 @@ BenchmarkRouting-16              	 6008971	       185.3 ns/op
 BenchmarkIngressDirectGate-16    	  309068	      3895 ns/op	    6897 B/op	      44 allocs/op
 BenchmarkProxyWebSocket-16       	   29283	     38162 ns/op	  26.83 MB/s	    4927 B/op	      19 allocs/op
 ```
+
+## v1.5.69（2027-01-02）
+
+`GOWORK=off` 下显式替换 Discover 进行开发联调，随后使用已发布的 Discover v1.5.32 通过模块校验、完整测试、基准、竞态检测和 `go vet`。7 项基准中 `Routing` 为 188.6 ns/op，`IngressDirectGate` 为 3557 ns/op，`ProxyWebSocket` 为 40275 ns/op。导出工具不可用，使用 `go doc -all .` 与源码交叉核对。
+
+TestTransportListeners 覆盖 IPv4、IPv6、HTTP 混合监听、错误配置和停止回收。
+
+### 代理匹配与请求转发
+
+`TestProxyMatchAfterPath` 覆盖命名端口、条件编译、执行顺序、回退与错误拒绝。
+
+`TestHTTP2ProxyRequestGate` 使用同一个 TLS 连接验证 HTTP/2 CONNECT、明文 HTTP 目标和普通 HTTPS 路径，检查外层 SNI 与伪造转发头隔离。`TestRelayWriterStatus` 检查 200、403、407、502，验证刷新与采样隔离。
+
+### TCP 混合端口
+
+`TestTCPMuxHTTPAndRaw` 验证双栈、原样保留首包和后续数据、HTTP 长连接、慢连接隔离和关闭通知。`TestTCPMuxDisabledAndTimeout` 验证关闭探测时允许服务端先发送、首字节超时和取消。`TestTCPMuxH2CAndCapacity` 验证二进制会话满额时 h2c 照常工作。`TestTCPMuxServeOnlyRegistered` 覆盖独立双栈监听、短报文拒绝、保留首字节及处理器退出顺序。`TestTCPMuxConcurrentRead` 用八个并发读取者核对首包只交付一次，`TestTCPMuxTrustedProxyMetadata` 验证启用可信 PROXY 协议后保留 IPv4、IPv6 来源及二进制首包。另用 `TestTransportListeners` 复验独立 TCP、UDP 和 HTTP 共存。

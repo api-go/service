@@ -50,6 +50,9 @@ func proxyContext(ctx context.Context, c net.Conn) context.Context {
 	if t, ok := c.(*tls.Conn); ok {
 		c = t.NetConn()
 	}
+	if m, ok := c.(*muxConn); ok {
+		c = m.Conn
+	}
 	if p, ok := c.(*proxyConn); ok {
 		return context.WithValue(ctx, proxyConnKey{}, p)
 	}
