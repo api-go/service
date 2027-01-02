@@ -1,3 +1,10 @@
+## [v1.5.70] - 2027-01-02
+
+- HTTPS 默认尝试 HTTP/3，UDP 不可用时保留 HTTP/2 和 HTTP/1.1。通过 DisableHTTP3 关闭。按需配置 DNS 监听和 DNSResolver。使用 DNS v1.5.0、Discover v1.5.33。
+
+增加独立 DNS 监听和进程级 SERVICE_DNS 解析器。
+HTTPS 默认尝试同端口 HTTP/3，UDP 不可用时保留 HTTPS，支持 DisableHTTP3 和独立 h3 监听，支持共用证书、HTTP 请求处理、同端口 Alt-Svc、热重载和关停。反向代理过滤上游 Alt-Svc，防止客户端转向内部地址。
+
 ## [v1.5.69] - 2027-01-02
 
 - 显式代理在启动前调用 `WebServer.SetProxyRequestGate`，保留 TLS 上 HTTP/2 请求的明文 HTTP 目标地址。CONNECT 保留原始目标，普通 HTTPS 继续按反向规则处理。`service.RelayWriter` 记录最终响应状态，不采样代理正文。

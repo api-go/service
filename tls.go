@@ -111,6 +111,10 @@ func (ws *WebServer) tlsConfig() (*tls.Config, error) {
 	if err := ws.reloadTLSCertificates(); err != nil {
 		return nil, err
 	}
+	return ws.listenerTLSConfig(), nil
+}
+
+func (ws *WebServer) listenerTLSConfig() *tls.Config {
 	return &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		NextProtos: []string{"h2", "http/1.1"},
@@ -126,7 +130,7 @@ func (ws *WebServer) tlsConfig() (*tls.Config, error) {
 			}
 			return ws.certificateForServerName(info.ServerName)
 		},
-	}, nil
+	}
 }
 
 func (ws *WebServer) reloadTLSCertificates() error {

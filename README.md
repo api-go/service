@@ -1,5 +1,9 @@
 # go/service (核心微服务框架)
 
+v1.5.70 · HTTPS 默认尝试 HTTP/3，UDP 不可用时保留 HTTP/2 和 HTTP/1.1。通过 DisableHTTP3 关闭。按需配置 DNS 监听和 DNSResolver。使用 DNS v1.5.0、Discover v1.5.33。
+
+`:443,https` 默认尝试同端口 HTTP/3。UDP 绑定失败时保留 HTTPS，停止通告并在下次重载时重试。设置 service 下的 `DisableHTTP3: true` 可关闭 HTTP/3。独立 h3 仍须成功绑定。HTTPS 继续通过 TCP 协商 HTTP/2 或 HTTP/1.1。h3 使用独立的 UDP 套接字，复用 TLS 证书提供器和路由。相同监听地址、端口与请求公开端口匹配时，HTTPS 自动发送 300 秒的 Alt-Svc。端口映射时由外部入口发布通告。禁止将同一 UDP 地址同时分给 h3 与原始 udp。未启用 0-RTT、CONNECT-UDP 或 QUIC 上的 PROXY 帧。H3 使用请求头大小限制、握手和连接空闲超时，读写期限从处理请求开始计算。当前 QUIC 库没有独立的 ReadHeaderTimeout。
+
 显式代理在启动前调用 `WebServer.SetProxyRequestGate`，保留 TLS 上 HTTP/2 请求的明文 HTTP 目标地址。CONNECT 保留原始目标，普通 HTTPS 继续按反向规则处理。`service.RelayWriter` 记录最终响应状态，不采样代理正文。
 
 托管反向代理支持 `应用名:端口名`。`HostPolicy.CompileProxyMatch` 仅为设置了 `ProxyRule.Match` 的规则预编译条件。命中路径后才计算条件，返回 false 时继续匹配，错误返回 403。保留 `Path`、`To` 和旧的 `ToApp`、`ToPath` 写法。附加条件使用 `ProxyMatch.Conditions`、`Script` 和 `TimeoutMS`，需要通过 `PrepareHostPolicy` 和应用自己的条件编译器生成 `ProxyPredicate`。`ReplaceProxies` 只接收不带 `Match` 的全量规则。
@@ -439,3 +443,7 @@ ws.SetTCPMux(":8080", service.TCPMux{
 处理器收到完整字节流，返回时连接关闭。未匹配的连接照常进入 HTTP。二进制处理器需要自行完成协议验证与授权，不经过 HTTP 中间件。服务可用 `TCPMux.Wrap(ctx, listener)` 适配已有的监听器。如只接收已登记的协议，直接使用 `TCPMux.Serve(ctx, listener)`。它在未匹配或关闭识别时断开连接，退出前等待处理器结束。默认首字节超时 8 秒，最多 128 个等候连接和 512 个二进制会话。取消上下文或关闭监听会关闭待识别和已分流的二进制连接，已交给 HTTP 的连接由 HTTP 服务负责。
 
 没有注册时不探测。允许动态配置的服务可以通过并发安全的 `Enabled` 回调跳过探测。此功能不会在 HTTPS 或 HTTP/2 TLS 监听上开启明文协议。UDP 使用独立的 `udp` 监听。不同访问权限、服务端先发数据或无法按首字节区分的协议，建议用独立监听和 Discover 命名端口。
+
+### DNS
+
+`SetDNSHandler` 配合 `:53,dns` 在同一端口监听 TCP 与 UDP。默认不监听 DNS，独立于四层代理。程序可用 DNSResolver 创建独立解析器，或在进程启动前设置 SERVICE_DNS 为数字 IP:端口，仅影响当前进程的 Go 默认解析器。系统 hosts 和自行实现解析的客户端不受保证。

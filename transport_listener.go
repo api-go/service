@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"strings"
 	"sync/atomic"
+
+	"github.com/api-go/dns"
 )
 
 // TransportHandler owns the accept/read loop until the socket is closed.
@@ -17,11 +20,16 @@ type TransportHandler interface {
 }
 type TransportBinding struct{ Network, Address string }
 type transportState struct {
+	h3       atomic.Pointer[map[string]*h3Listener]
 	handler  TransportHandler
+	dns      dns.Handler
 	muxes    map[string]TCPMux
 	bindings atomic.Pointer[[]TransportBinding]
+	dnsAddrs atomic.Pointer[[]string]
 }
 
+// SetDNSHandler installs the handler for dedicated dns listeners before Start.
+func (ws *WebServer) SetDNSHandler(h dns.Handler)            { ws.transport.dns = h }
 func (ws *WebServer) SetTransportHandler(h TransportHandler) { ws.transport.handler = h }
 func (ws *WebServer) TransportBindings() []TransportBinding {
 	if p := ws.transport.bindings.Load(); p != nil {
@@ -29,14 +37,39 @@ func (ws *WebServer) TransportBindings() []TransportBinding {
 	}
 	return nil
 }
+
+// DNSBindings returns the socket addresses actually bound by this node.
+func (ws *WebServer) DNSBindings() []string {
+	if a := ws.transport.dnsAddrs.Load(); a != nil {
+		return append([]string(nil), (*a)...)
+	}
+	return nil
+}
 func (ws *WebServer) updateBindings() {
+	var dnsAddrs []string
 	var list []TransportBinding
-	for _, l := range ws.listeners {
+	var active map[string]*h3Listener
+	for i, l := range ws.listeners {
+		if h, ok := l.(*h3Listener); ok {
+			if active == nil {
+				active = make(map[string]*h3Listener)
+			}
+			active[ws.listenConfigs[i].addr] = h
+		}
+		if d, ok := l.(*dns.Listener); ok {
+			dnsAddrs = append(dnsAddrs, d.Addr().String())
+		}
 		if s, ok := l.(*transportSocket); ok {
 			list = append(list, s.binding)
 		}
 	}
+	if active == nil {
+		ws.transport.h3.Store(nil)
+	} else {
+		ws.transport.h3.Store(&active)
+	}
 	ws.transport.bindings.Store(&list)
+	ws.transport.dnsAddrs.Store(&dnsAddrs)
 }
 
 // This wrapper keeps raw sockets in the same staged reload and rollback
@@ -87,6 +120,19 @@ func (ws *WebServer) openTransport(c listenConfig) (*transportSocket, error) {
 	return s, nil
 }
 func (ws *WebServer) startTransport(l net.Listener) bool {
+	if _, ok := l.(*dns.Listener); ok {
+		return true
+	}
+	if h, ok := l.(*h3Listener); ok {
+		go func() {
+			err := h.server.ServeListener(h.listener)
+			h.alive.Store(false)
+			if err != nil && !errors.Is(err, http.ErrServerClosed) {
+				ws.logger.Error("HTTP/3 listener stopped", "error", err.Error())
+			}
+		}()
+		return true
+	}
 	s, ok := l.(*transportSocket)
 	if !ok {
 		return false
@@ -124,16 +170,26 @@ func parseListenConfigs(value string) ([]listenConfig, error) {
 				return nil, fmt.Errorf("unexpected listener options %q", part)
 			}
 			web = append(web, c)
-		case "tcp", "udp":
+		case "tcp", "udp", "h3", "dns":
 			_, port, e := net.SplitHostPort(c.addr)
 			if e != nil || port == "" || len(fields) > 2 {
 				return nil, fmt.Errorf("invalid transport %q", part)
 			}
-			key := c.protocol + "/" + c.addr
-			if seen[key] {
-				return nil, fmt.Errorf("duplicate transport %q", key)
+			network := c.protocol
+			if network == "h3" {
+				network = "udp"
 			}
-			seen[key] = true
+			networks := []string{network}
+			if network == "dns" {
+				networks = []string{"tcp", "udp"}
+			}
+			for _, network := range networks {
+				key := network + "/" + c.addr
+				if seen[key] {
+					return nil, fmt.Errorf("duplicate transport %q", key)
+				}
+				seen[key] = true
+			}
 			raw = append(raw, c)
 		default:
 			return nil, fmt.Errorf("unknown listener protocol %q", c.protocol)

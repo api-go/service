@@ -105,6 +105,7 @@ type ServiceConfig struct {
 	ReadHeaderTimeout             int                   // 读取请求头的超时时间 (ms)
 	WriteTimeout                  int                   // 响应写入的超时时间 (ms)
 	IdleTimeout                   int                   // 连接空闲超时时间 (ms)
+	DisableHTTP3                  bool                  // 禁用 HTTP/3，包括 HTTPS 自动监听
 	MaxHeaderBytes                int                   // 请求头的最大字节数
 	MaxHandlers                   int                   // 每个连接的最大处理程序数量
 	MaxConcurrentStreams          uint32                // 每个连接的最大并发流数量

@@ -1,3 +1,10 @@
+## [v1.5.70] - 2027-01-02
+
+GOWORK=off 下执行 go test -v ./... 和 go test -bench=. ./...。getExports 不可用，使用 go doc -all 与导出源码核对接口。darwin/arm64 样本为 BenchmarkRouting-16 4769334 263.3 ns/op。
+
+TestDNSLifecycle 验证热添加、独立解析、移除与 TCP/UDP 端口回收。
+TestHTTP3Lifecycle 在 IPv4 和 IPv6 回环上校验证书、请求体、流式响应、HTTP/1.1 与 HTTP/2 协商、默认启用、DisableHTTP3、启动和重载时 UDP 绑定失败回退、热重载、关闭与重新绑定。
+
 ## v1.5.68（2026-12-31）
 
 - GOWORK=off 下使用正式依赖，go mod verify、go test -count=1 -v ./... 和 go test -bench=. ./... 通过。7 项基准测试中 BenchmarkRouting 为 183.3 ns/op。

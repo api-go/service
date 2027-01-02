@@ -8,6 +8,7 @@ import (
 	"github.com/api-go/cast"
 	"github.com/api-go/config"
 	"github.com/api-go/discover"
+	"github.com/api-go/dns"
 	gohttp "github.com/api-go/http"
 	"github.com/api-go/log"
 	"github.com/api-go/redis"
@@ -548,7 +549,7 @@ func (ws *WebServer) Start(ctx context.Context, logger *log.Logger) error {
 	ws.running = true
 	for index, server := range ws.servers {
 		listener := ws.listeners[index]
-		config := configs[index]
+		config := ws.listenConfigs[index]
 		if ws.startTransport(listener) {
 			continue
 		}
@@ -574,6 +575,10 @@ func (ws *WebServer) Start(ctx context.Context, logger *log.Logger) error {
 
 func (ws *WebServer) openListeners(configs []listenConfig) error {
 	ws.closeListeners()
+	configs = ws.planHTTP3(configs, false)
+	if len(configs) == 0 {
+		return fmt.Errorf("no listeners enabled")
+	}
 	listeners, servers, addrs, err := ws.createListeners(configs)
 	if err != nil {
 		return err
@@ -581,7 +586,8 @@ func (ws *WebServer) openListeners(configs []listenConfig) error {
 	ws.listeners = listeners
 	ws.servers = servers
 	ws.Addrs = addrs
-	ws.listenConfigs = append([]listenConfig(nil), configs...)
+	ws.listenConfigs = configs
+	ws.addHTTP3(false)
 	ws.updateBindings()
 	return nil
 }
@@ -597,6 +603,21 @@ func (ws *WebServer) createListeners(configs []listenConfig) ([]net.Listener, []
 	}
 	var tlsConf *tls.Config
 	for _, config := range configs {
+		if config.protocol == "dns" {
+			if ws.transport.dns == nil {
+				closeCreated()
+				return nil, nil, nil, errors.New("dns requires SetDNSHandler")
+			}
+			l, e := dns.Listen(config.addr)
+			if e != nil {
+				closeCreated()
+				return nil, nil, nil, fmt.Errorf("DNS listen %s: %w", config.addr, e)
+			}
+			listeners = append(listeners, l)
+			servers = append(servers, nil)
+			addrs = append(addrs, l.Addr().String())
+			continue
+		}
 		if config.protocol == "tcp" || config.protocol == "udp" {
 			raw, e := ws.openTransport(config)
 			if e != nil {
@@ -606,6 +627,25 @@ func (ws *WebServer) createListeners(configs []listenConfig) ([]net.Listener, []
 			listeners = append(listeners, raw)
 			servers = append(servers, nil)
 			addrs = append(addrs, raw.Addr().String())
+			continue
+		}
+		if config.protocol == "h3" {
+			var err error
+			if tlsConf == nil {
+				tlsConf, err = ws.tlsConfig()
+			}
+			if err != nil {
+				closeCreated()
+				return nil, nil, nil, err
+			}
+			h, err := ws.openH3(config.addr, tlsConf)
+			if err != nil {
+				closeCreated()
+				return nil, nil, nil, fmt.Errorf("HTTP/3 listen %s: %w", config.addr, err)
+			}
+			listeners = append(listeners, h)
+			servers = append(servers, nil)
+			addrs = append(addrs, h.Addr().String())
 			continue
 		}
 		listener, err := ListenTCP(config.addr)
@@ -631,6 +671,9 @@ func (ws *WebServer) createListeners(configs []listenConfig) ([]net.Listener, []
 			listener = mux.Wrap(ws.lifecycleCtx, listener)
 		}
 		var handler http.Handler = &RouteHandler{ws: ws}
+		if config.protocol == "https" || config.protocol == "h2" {
+			handler = ws.withH3(config.addr, handler)
+		}
 		if config.protocol == "h2c" {
 			handler = h2c.NewHandler(handler, &http2.Server{})
 		}
@@ -652,6 +695,14 @@ func (ws *WebServer) createListeners(configs []listenConfig) ([]net.Listener, []
 		listeners = append(listeners, listener)
 		servers = append(servers, server)
 		addrs = append(addrs, listener.Addr().String())
+	}
+	for _, listener := range listeners {
+		if d, ok := listener.(*dns.Listener); ok {
+			if err := d.Start(ws.transport.dns); err != nil {
+				closeCreated()
+				return nil, nil, nil, err
+			}
+		}
 	}
 	return listeners, servers, addrs, nil
 }
@@ -718,6 +769,10 @@ func (ws *WebServer) reconcileListeners(configs []listenConfig) error {
 		return nil
 	}
 
+	configs = ws.planHTTP3(configs, true)
+	if len(configs) == 0 {
+		return fmt.Errorf("no listeners enabled")
+	}
 	existing := make(map[string]int, len(ws.listenConfigs))
 	for index, config := range ws.listenConfigs {
 		existing[listenConfigKey(config)] = index
@@ -762,7 +817,7 @@ func (ws *WebServer) reconcileListeners(configs []listenConfig) error {
 			retained[index] = true
 			nextListeners = append(nextListeners, ws.listeners[index])
 			nextServers = append(nextServers, ws.servers[index])
-			nextAddrs = append(nextAddrs, ws.Addrs[index])
+			nextAddrs = append(nextAddrs, ws.listeners[index].Addr().String())
 			continue
 		}
 		index := added[key]
@@ -784,7 +839,8 @@ func (ws *WebServer) reconcileListeners(configs []listenConfig) error {
 	ws.listeners = nextListeners
 	ws.servers = nextServers
 	ws.Addrs = nextAddrs
-	ws.listenConfigs = append([]listenConfig(nil), configs...)
+	ws.listenConfigs = configs
+	ws.addHTTP3(true)
 	ws.updateBindings()
 	ws.listener, ws.server, ws.Addr, ws.serverAddr = ws.listeners[0], ws.servers[0], ws.Addrs[0], ws.Addrs[0]
 
@@ -856,6 +912,12 @@ func (ws *WebServer) Stop(ctx context.Context) error {
 	}
 	var shutdownErrors []error
 	for i, server := range ws.servers {
+		if h, ok := ws.listeners[i].(*h3Listener); ok {
+			if err := h.shutdown(ctx); err != nil && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
+				shutdownErrors = append(shutdownErrors, err)
+			}
+			continue
+		}
 		if server == nil {
 			ws.listeners[i].Close()
 			continue
@@ -950,7 +1012,7 @@ func (ws *WebServer) Reload() error {
 	}
 	usesTLS := len(ws.Config.SSL) > 0
 	for _, listenerConfig := range configs {
-		usesTLS = usesTLS || listenerConfig.protocol == "https" || listenerConfig.protocol == "h2"
+		usesTLS = usesTLS || listenerConfig.protocol == "https" || listenerConfig.protocol == "h2" || listenerConfig.protocol == "h3"
 	}
 	if usesTLS {
 		if err := ws.reloadTLSCertificates(); err != nil {

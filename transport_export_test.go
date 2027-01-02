@@ -13,3 +13,13 @@ func ParseBindingsForTest(value string) ([]TransportBinding, error) {
 	}
 	return out, nil
 }
+
+func (ws *WebServer) ReconcileForTest(spec string) error {
+	ws.lifecycleMu.Lock()
+	defer ws.lifecycleMu.Unlock()
+	cfg, err := parseListenConfigs(spec)
+	if err != nil {
+		return err
+	}
+	return ws.reconcileListeners(cfg)
+}

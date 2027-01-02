@@ -344,6 +344,8 @@ func copyResponse(res *gohttp.Result, response *Response, logger *log.Logger) {
 	}
 
 	blocked := proxyHopHeaders(res.Response.Header)
+	// A private upstream does not own the public endpoint.
+	blocked["Alt-Svc"] = true
 	for k, values := range res.Response.Header {
 		if blocked[http.CanonicalHeaderKey(k)] {
 			continue

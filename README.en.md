@@ -1,5 +1,9 @@
 [English](README.en.md) | [简体中文](README.md)
 
+v1.5.70 · HTTPS attempts HTTP/3 by default and keeps TCP available. DisableHTTP3 opts out. DNS listeners and DNSResolver are optional. Uses DNS v1.5.0 and Discover v1.5.33.
+
+`:443,https` attempts HTTP/3 automatically. If UDP binding fails, HTTPS continues without Alt-Svc and retries on reload. Set `DisableHTTP3: true` under service to disable HTTP/3. Standalone h3 requires a successful bind. Both use the same certificate provider and routes. HTTPS advertises h3 for 300 seconds only when both listeners share a bind address and the request uses the same public port. Advertise translated ports at the edge. Raw UDP cannot share the h3 binding. Early data, CONNECT-UDP and PROXY framing over QUIC are disabled. H3 enforces header size, handshake and idle limits. Read and write deadlines begin at handler entry. The QUIC library lacks a separate ReadHeaderTimeout.
+
 Explicit proxies can call `WebServer.SetProxyRequestGate` before startup to retain HTTP destinations over TLS HTTP/2. CONNECT preserves its authority and ordinary HTTPS requests keep their origin paths. `service.RelayWriter` records the final status without sampling proxy bodies.
 
 Managed reverse proxies accept `app:port`. `HostPolicy.CompileProxyMatch` compiles optional `ProxyRule.Match` predicates once. A predicate runs after path matching. False tries the next rule and an error returns 403. Keep using `Path` and `To` or the legacy `ToApp` and `ToPath` fields. For `ProxyMatch.Conditions`, `Script` or `TimeoutMS`, use `PrepareHostPolicy` with a compiler that returns a `ProxyPredicate`. `ReplaceProxies` accepts only a complete rule set with no `Match`.
@@ -229,3 +233,7 @@ ws.SetTCPMux(":8080", service.TCPMux{
 The binary handler receives the full stream and returns to close it. It must enforce its own protocol validation and authorization outside HTTP middleware. Unmatched streams go to HTTP. Use `TCPMux.Serve(ctx, listener)` for registered protocols only. It closes unmatched or disabled streams and waits for handlers on shutdown. For an existing HTTP listener use `TCPMux.Wrap(ctx, listener)`. Defaults allow 8 seconds for the first byte, 128 connections awaiting dispatch and 512 active binary sessions. Cancellation closes pending and binary connections. HTTP retains ownership of streams already passed to it.
 
 Unconfigured listeners do no inspection. A concurrency-safe `Enabled` callback may disable inspection dynamically. HTTPS and HTTP/2 over TLS never opt into other plaintext protocols. Use a separate UDP binding for datagrams and named ports for different trust boundaries, server-first protocols or ambiguous prefixes.
+
+### DNS
+
+SetDNSHandler and `:53,dns` bind both TCP and UDP separately from raw forwarding. DNS is off by default. DNSResolver returns a scoped resolver. SERVICE_DNS accepts a numeric IP:port for the Go process at startup. Hosts files and clients with their own resolvers may take precedence.
