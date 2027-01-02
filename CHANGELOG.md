@@ -1,9 +1,8 @@
-## [v1.5.70] - 2027-01-02
-
 ## v1.5.71 - 2027-01-02
 
 - 同步已发布依赖版本。golang.org/x/net v0.58.0, golang.org/x/crypto v0.55.0, golang.org/x/sys v0.47.0, golang.org/x/text v0.41.0。包含 CVE-2026-56852 修复。
 
+## [v1.5.70] - 2027-01-02
 
 - HTTPS 默认尝试 HTTP/3，UDP 不可用时保留 HTTP/2 和 HTTP/1.1。通过 DisableHTTP3 关闭。按需配置 DNS 监听和 DNSResolver。使用 DNS v1.5.0、Discover v1.5.33。
 
