@@ -4,21 +4,21 @@ go 1.25.0
 
 require (
 	github.com/api-go/cast v1.5.9
-	github.com/api-go/config v1.5.10
-	github.com/api-go/crypto v1.5.11
-	github.com/api-go/discover v1.5.33
+	github.com/api-go/config v1.5.11
+	github.com/api-go/crypto v1.5.12
+	github.com/api-go/discover v1.5.34
 	github.com/api-go/encoding v1.5.9
-	github.com/api-go/file v1.5.11
-	github.com/api-go/http v1.5.21
+	github.com/api-go/file v1.5.12
+	github.com/api-go/http v1.5.22
 	github.com/api-go/id v1.5.10
 	github.com/api-go/jsmod v1.5.6
-	github.com/api-go/log v1.5.27
+	github.com/api-go/log v1.5.28
 	github.com/api-go/rand v1.5.5
-	github.com/api-go/redis v1.5.27
-	github.com/api-go/safe v1.5.6
-	github.com/api-go/starter v1.5.19
+	github.com/api-go/redis v1.5.28
+	github.com/api-go/safe v1.5.7
+	github.com/api-go/starter v1.5.20
 	github.com/api-go/timer v1.5.2
-	github.com/api-go/watch v1.5.12
+	github.com/api-go/watch v1.5.13
 	github.com/dop251/goja v0.0.0-20260311135729-065cd970411c
 	github.com/evanw/esbuild v0.28.2
 	github.com/gobwas/glob v0.2.3
@@ -27,15 +27,15 @@ require (
 	github.com/quic-go/quic-go v0.61.0
 	github.com/tdewolff/minify/v2 v2.24.17
 	github.com/tdewolff/parse/v2 v2.8.16
-	golang.org/x/net v0.57.0
+	golang.org/x/net v0.58.0
 )
 
 require github.com/miekg/dns v1.1.73 // indirect
 
 require (
 	github.com/RoaringBitmap/roaring/v2 v2.14.5 // indirect
-	github.com/api-go/dns v1.5.0
-	github.com/api-go/log/collector v1.5.27
+	github.com/api-go/dns v1.5.1
+	github.com/api-go/log/collector v1.5.28
 	github.com/bits-and-blooms/bitset v1.24.2 // indirect
 	github.com/blevesearch/bleve/v2 v2.6.0 // indirect
 	github.com/blevesearch/bleve_index_api v1.3.11 // indirect
@@ -66,9 +66,9 @@ require (
 	github.com/mschoch/smat v0.2.0 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	go.etcd.io/bbolt v1.4.0 // indirect
-	golang.org/x/crypto v0.54.0 // indirect
+	golang.org/x/crypto v0.55.0 // indirect
 	golang.org/x/sys v0.47.0 // indirect
-	golang.org/x/text v0.40.0 // indirect
+	golang.org/x/text v0.41.0 // indirect
 	google.golang.org/protobuf v1.36.6 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )

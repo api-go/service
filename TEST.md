@@ -1,5 +1,14 @@
 ## [v1.5.70] - 2027-01-02
 
+## v1.5.71
+
+GOWORK=off · go test -v ./... · go test -bench=. ./... -benchtime=100ms · PASS
+
+BenchmarkRouting-16 · 195.6 ns/op
+
+API review via go doc -all and exported declarations (getExports unavailable).
+
+
 GOWORK=off 下执行 go test -v ./... 和 go test -bench=. ./...。getExports 不可用，使用 go doc -all 与导出源码核对接口。darwin/arm64 样本为 BenchmarkRouting-16 4769334 263.3 ns/op。
 
 TestDNSLifecycle 验证热添加、独立解析、移除与 TCP/UDP 端口回收。

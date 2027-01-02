@@ -1,5 +1,10 @@
 [English](README.en.md) | [简体中文](README.md)
 
+## v1.5.71
+
+Requires Go 1.25.0 or newer. golang.org/x/net v0.58.0, golang.org/x/crypto v0.55.0, golang.org/x/sys v0.47.0, golang.org/x/text v0.41.0.
+
+
 v1.5.70 · HTTPS attempts HTTP/3 by default and keeps TCP available. DisableHTTP3 opts out. DNS listeners and DNSResolver are optional. Uses DNS v1.5.0 and Discover v1.5.33.
 
 `:443,https` attempts HTTP/3 automatically. If UDP binding fails, HTTPS continues without Alt-Svc and retries on reload. Set `DisableHTTP3: true` under service to disable HTTP/3. Standalone h3 requires a successful bind. Both use the same certificate provider and routes. HTTPS advertises h3 for 300 seconds only when both listeners share a bind address and the request uses the same public port. Advertise translated ports at the edge. Raw UDP cannot share the h3 binding. Early data, CONNECT-UDP and PROXY framing over QUIC are disabled. H3 enforces header size, handshake and idle limits. Read and write deadlines begin at handler entry. The QUIC library lacks a separate ReadHeaderTimeout.

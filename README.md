@@ -1,5 +1,10 @@
 # go/service (核心微服务框架)
 
+## v1.5.71
+
+最低要求 Go 1.25.0。golang.org/x/net v0.58.0, golang.org/x/crypto v0.55.0, golang.org/x/sys v0.47.0, golang.org/x/text v0.41.0.
+
+
 v1.5.70 · HTTPS 默认尝试 HTTP/3，UDP 不可用时保留 HTTP/2 和 HTTP/1.1。通过 DisableHTTP3 关闭。按需配置 DNS 监听和 DNSResolver。使用 DNS v1.5.0、Discover v1.5.33。
 
 `:443,https` 默认尝试同端口 HTTP/3。UDP 绑定失败时保留 HTTPS，停止通告并在下次重载时重试。设置 service 下的 `DisableHTTP3: true` 可关闭 HTTP/3。独立 h3 仍须成功绑定。HTTPS 继续通过 TCP 协商 HTTP/2 或 HTTP/1.1。h3 使用独立的 UDP 套接字，复用 TLS 证书提供器和路由。相同监听地址、端口与请求公开端口匹配时，HTTPS 自动发送 300 秒的 Alt-Svc。端口映射时由外部入口发布通告。禁止将同一 UDP 地址同时分给 h3 与原始 udp。未启用 0-RTT、CONNECT-UDP 或 QUIC 上的 PROXY 帧。H3 使用请求头大小限制、握手和连接空闲超时，读写期限从处理请求开始计算。当前 QUIC 库没有独立的 ReadHeaderTimeout。
